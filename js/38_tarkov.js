@@ -100,12 +100,11 @@ function ownedChestList(){ return Object.keys(META.owned).filter(k=>CHEST_DEFS[k
 // ---------- 夜视仪 (2026-09-19) ----------
 // 三档: 普通 / 全景(视野更大) / 热成像(只把 NPC 标红, 其余同普通)。
 //   fov   开启时的相机视场角 (越大越"全景")
-//   gain  着色器 uGain 倍率 —— 这就是"ISO"
-//   boost 场景光/曝光增强倍率 (实验室那种微光地图靠它提亮)
+//   gain  型号基础 ISO 系数；运行时按环境亮度自动调节
 const NVG_DEFS={
- nvg:        {name:'PVS-14 单目夜视仪', size:2, weight:0.4, price:2600, fov:94,  gain:1.00, boost:1.00, thermal:false, desc:'绿/蓝/白三色滤镜 · 夜间增强 · 白天过曝'},
- nvg_pano:   {name:'GPNVG-18 全景夜视仪', size:2, weight:0.7, price:6200, fov:118, gain:1.15, boost:1.10, thermal:false, desc:'四目全景 · 视野明显更宽 (118°)'},
- nvg_thermal:{name:'T-7 热成像仪', size:3, weight:1.0, price:9800, fov:78,  gain:1.35, boost:1.25, thermal:true,  desc:'把 NPC 标成红色方框 · 其余同普通夜视仪'},
+ nvg:        {name:'PVS-14 单目夜视仪', size:2, weight:0.4, price:2600, fov:94,  gain:1.00, thermal:false, desc:'绿/蓝/白三色滤镜 · ISO 随环境亮度自适应'},
+ nvg_pano:   {name:'GPNVG-18 全景夜视仪', size:2, weight:0.7, price:6200, fov:118, gain:1.45, quad:true, thermal:false, desc:'四目横向全景 · 独立圆形视窗 · ISO 增益更高'},
+ nvg_thermal:{name:'T-7 热成像仪', size:3, weight:1.0, price:9800, fov:78,  gain:1.35, thermal:true,  desc:'把 NPC 标成红色方框 · 其余同普通夜视仪'},
 };
 function ownedNvgList(){ return Object.keys(META.owned).filter(k=>NVG_DEFS[k]&&META.owned[k]>0); }
 // 型号合法性收口: 存档里的型号必须真存在。37_meta 的迁移只能做类型判断(它加载更早, 看不到 NVG_DEFS),
@@ -404,12 +403,18 @@ const p=player,b=p.body;
 let target=key,eff=dmg;
 if(b[target].hp<=0&&target!=="thorax"&&target!=="head"){ eff=dmg*1.5; target="thorax"; }
 const part=b[target];
+const headBefore=(target==="head")?part.hp:0;
+let concussed=false;
+// 头部: 先掷脑震荡 (77); 伤害超过头部总血量时 tryDown 直接返回 false → 正常爆头死亡
+if(target==="head"&&typeof HEADCONCUSSION!=='undefined'){
+  concussed=HEADCONCUSSION.tryDown(p,eff,headBefore,attacker);
+}
 part.hp=Math.max(0,part.hp-eff);
+if(part.hp<=0&&!concussed) onPartBlacked(target);
 if(target==="thorax") tkSyncHp(p);
-if(part.hp<=0) onPartBlacked(target);
 rollWounds(target,eff);
 tkSyncLegacy(p);
-if(b.head.hp<=0||b.thorax.hp<=0){
+if(!concussed&&(b.head.hp<=0||b.thorax.hp<=0)){
 tkSyncHp(p); // 死亡瞬间也写回总血量, 保持字段语义一致
 p.die(attacker,isHead||b.head.hp<=0);
 }
@@ -418,23 +423,44 @@ function onPartBlacked(key){
 const p=player;
 if(!p.blacked||p.blacked[key]) return;
 p.blacked[key]=true;
-if(key==="stomach") showScorePop("胃部重伤 · 持续内出血");
-else if(key==="armL"||key==="armR") showScorePop(BODY_DEFS[key].name+"重伤 · 操作变慢");
-else if(key==="legL"||key==="legR") showScorePop(BODY_DEFS[key].name+"重伤 · 行动迟缓");
+if(key==="stomach"){
+  p.satiety=0;                               // 胃部全黑: 饱食度清零
+  p.bleedHeavy=(p.bleedHeavy||0)+1;
+  showScorePop("胃部重创 · 饱食度清零");
+}
+else if(key==="armL"||key==="armR"){
+  showScorePop(BODY_DEFS[key].name+"全黑 · 无法持枪/使用物品 · 需要医疗兵");
+}
+else if(key==="legL"||key==="legR"){
+  // 任意一条腿全黑就倒地 (黑肢的后续伤害会转到胸部, 所以"双腿全黑"实际不可达)
+  if(typeof goDown==='function'&&!p.downed){ showScorePop(BODY_DEFS[key].name+"全黑 · 倒地"); goDown(p,null); }
+  else showScorePop(BODY_DEFS[key].name+"重伤 · 行动迟缓");
+}
 else if(key==="head") showScorePop("头部重创");
-else showScorePop("胸部重创");
+else showScorePop("胸部重创 · 持续流血");
 }
 function rollWounds(key,dmg){
 const p=player;
 if(!p.body||dmg<5||key==="head") return;
+// 胸部受伤: 保证持续流血 (止血带/医疗包才能停)
+if(key==="thorax"){
+  if(dmg>=26) p.bleedHeavy=Math.min(4,(p.bleedHeavy||0)+1);
+  else p.bleedLight=Math.min(6,(p.bleedLight||0)+1);
+}
+// 胃部受伤: 一次性降低饱食度
+if(key==="stomach"){
+  const loss=clamp(dmg*0.9,4,35);
+  p.satiety=Math.max(0,(p.satiety||0)-loss);
+  if(p.satiety<=0&&nowT-(p._stomachWarnT||0)>4){ p._stomachWarnT=nowT; showScorePop("胃部受创 · 饱食度见底"); }
+}
 const heavyC=Math.min(0.30,dmg/260);
 const lightC=Math.min(0.55,dmg/95);
-if(Math.random()<heavyC){ p.bleedHeavy=(p.bleedHeavy||0)+1; showScorePop("重度出血!"); }
-else if(Math.random()<lightC){ p.bleedLight=(p.bleedLight||0)+1; }
+if(Math.random()<heavyC){ p.bleedHeavy=Math.min(4,(p.bleedHeavy||0)+1); showScorePop("重度出血!"); }
+else if(Math.random()<lightC){ p.bleedLight=Math.min(6,(p.bleedLight||0)+1); }
 if((key==="legL"||key==="legR"||key==="armL"||key==="armR")&&dmg>16&&Math.random()<0.16){
 if(p.fractures.indexOf(key)<0){ p.fractures.push(key); showScorePop("骨折: "+BODY_DEFS[key].name); }
 }
-if(key==="stomach"&&dmg>22&&Math.random()<0.22){ p.bleedHeavy=(p.bleedHeavy||0)+1; }
+if(key==="stomach"&&dmg>22&&Math.random()<0.22){ p.bleedHeavy=Math.min(4,(p.bleedHeavy||0)+1); }
 }
 function healPlayerAll(n){
 const p=player;
@@ -563,9 +589,13 @@ updateRaidHUDBars(false);
 function tarkovSpeedMul(p){
 if(!p||!p.body) return 1;
 let m=1;
-const blackLeg=(p.blacked&&(p.blacked.legL||p.blacked.legR));
+// 腿部受伤: 按剩余血量平滑减速 (双腿全黑时已经倒地, 这里只兜底)
+let lhp=0,lmax=0;
+for(const k of ['legL','legR']){ if(p.body[k]){ lhp+=p.body[k].hp; lmax+=p.body[k].max; } }
+const legRatio=lmax>0?clamp(lhp/lmax,0,1):1;
+if(legRatio<0.999) m*=(0.55+0.45*legRatio);
 const fracLeg=p.fractures&&(p.fractures.indexOf("legL")>=0||p.fractures.indexOf("legR")>=0);
-if(blackLeg) m*=0.6; else if(fracLeg) m*=0.78;
+if(fracLeg) m*=0.78;
 const w=bagWeight();
 if(w>22) m*=Math.max(0.6,1-(w-22)*0.012);
 m*=painSpeedMul(p); // 止痛药/吗啡: 移速增加 (未止痛且疼痛时减速)
@@ -1175,13 +1205,13 @@ return false;
 }
 const md=(typeof moddedDef==='function'&&moddedDef(key))||WPN_DEFS[key];
 const stowed=RUN.stowedWeapons||(RUN.stowedWeapons={});
-const slot=stowed[key]?.pop()||{key,mag:0,reserve:0,ammo:''};
+const slot=stowed[key]?.pop()||{key,mag:0,reserve:0,ammo:'',magLoaded:false};
 slot.def=md;
 RUN.loot[key]--;
 if(RUN.loot[key]<=0) delete RUN.loot[key];
 if(old&&old.key){
  RUN.loot[old.key]=(RUN.loot[old.key]||0)+1;
- if(old.mag||old.reserve||old.loanAmmoBox) (stowed[old.key]||=[]).push(old);
+ if(old.mag||old.reserve||old.loanAmmoBox||old.magLoaded) (stowed[old.key]||=[]).push(old);
 }
 // 槽位: 副武器槽可能还不存在(slots 是 [主武器, 副武器] 过滤掉空值建出来的)
 if(!player.slots.length) slotIdx=0;
@@ -1239,7 +1269,7 @@ const isAmmo=!!(key&&typeof AMMO_DEFS!=='undefined'&&AMMO_DEFS[key]);
 const ammoIssue=isAmmo?ammoBoxIssue(AMMO_DEFS[key],currentAmmoWeapon()):'';
 const usable=!!(key&&(isAmmo||((typeof bagUsableKeys==='function')&&bagUsableKeys().indexOf(key)>=0)));
 let html='';
-if(usable) html+=`<button class="bagAct" data-bact="use" ${ammoIssue?'disabled':''}>${isAmmo?'装填':'使用'}</button>`;
+if(usable) html+=`<button class="bagAct" data-bact="use" ${ammoIssue?'disabled':''}>${isAmmo?'拆盒':'使用'}</button>`;
 if(key) html+=`<button class="bagAct" data-bact="rotate">旋转</button>`;
 if(isWpn){
 html+=`<button class="bagAct eq" data-bact="eq0">装备到主武器</button>`
@@ -1560,7 +1590,7 @@ const needed=weapons.map((w,i)=>{
 });
 count.textContent=`${plan.length} 盒 / ${cap} 格`;
 const reload=TOUCHUI?'点「换弹」':'按 '+keyLabelOf('reload');
-help.textContent=needed.join('，')+'。开局弹匣为空，'+reload+' 拆盒装填。';
+help.textContent=needed.join('，')+'。每把枪还要带弹匣（见下方「携带弹匣」）：入局后先用弹药盒拆出散装子弹，在背包「弹匣」里装填，'+reload+' 才换得上弹匣。';
 const rows=AMMO_PACK_DEFS.filter(d=>ammoStock(d.id)>0||families.some(cal=>AMMO_KEYS_BY_CAL[cal]===d.id));
 rows.sort((a,b)=>Number(families.includes(b.cal))-Number(families.includes(a.cal))||a.tier-b.tier);
 list.innerHTML=rows.map(d=>{
@@ -1715,17 +1745,18 @@ else if((META.loot[k]||0)>0) META.loot[k]--;
 else continue;
 RUN.loot[k]=(RUN.loot[k]||0)+1;
 }
+// 实体弹匣: 按口径从仓库扣匣 → 每把武器按自身容量拿空匣 (见 69_mags)
+if(typeof MAGS!=='undefined'){ try{ MAGS.issueDeploy(); }catch(e){ console.warn('[mags] issue',e); } }
 RUN._loadoutApplied=true;
 }
 // 2026-09-19: L.nvg 由布尔改为**型号键** ('' = 不带)。老档在 normalizeMeta 里迁移。
 RUN.nvgBrought=false;
 RUN.nvgKey='';
-const primaryKey=L.primary;
 const _nvgWant=(typeof L.nvg==='string')?L.nvg:'';
 if(RUN.faceDown&&_nvgWant){
  if(typeof showScorePop==='function') showScorePop('面罩已展开 · 本局夜视仪不可用');
 }
-if(!RUN.faceDown&&primaryKey&&getModChoice(primaryKey,'gear')==='gear_nvg'&&_nvgWant&&ownedCount(_nvgWant)>0){
+if(!RUN.faceDown&&_nvgWant&&ownedCount(_nvgWant)>0){
 RUN.nvgBrought=true;
 RUN.nvgKey=_nvgWant;
 }

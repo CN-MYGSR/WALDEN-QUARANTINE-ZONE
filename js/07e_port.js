@@ -22,29 +22,18 @@ const PORT_EXT_X=44;       // 撤离点 (与 01_data 的 CAMPAIGN.extract 保持
 const PORT_CRANE_Z=[-56,52,88];   // 龙门吊的 z (刻意避开 z=0 的撤离主通道)
 
 // ---------- 材质 ----------
-MAT.portConcrete=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#8b8f92'; g.fillRect(0,0,w,h);
-// 码头面是整浇混凝土板: 分格缝 + 板面污渍
-g.strokeStyle='#767a7d'; g.lineWidth=3;
-for(let i=0;i<=4;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,h); g.stroke();
-g.beginPath(); g.moveTo(0,i*64); g.lineTo(w,i*64); g.stroke(); }
-speckle(g,w,h,220,'#7d8184','#9aa0a3',1,4);
-for(let i=0;i<18;i++){
-g.fillStyle=`rgba(60,62,64,${rand(0.05,0.18).toFixed(2)})`;
-g.beginPath(); g.arc(rand(0,w),rand(0,h),rand(5,26),0,TAU); g.fill();
-}
-},4,4)});
-MAT.portCurb=new THREE.MeshLambertMaterial({color:0x9a9e9c});
-MAT.portSteel=new THREE.MeshLambertMaterial({color:0x6e7378});
-MAT.portSteelDark=new THREE.MeshLambertMaterial({color:0x4b5054});
-MAT.portRail=new THREE.MeshLambertMaterial({color:0x7a7f83});
-MAT.portWarn=new THREE.MeshLambertMaterial({color:0xd9a12a});
-MAT.portLamp=new THREE.MeshLambertMaterial({color:0xffe8b8,emissive:0x8a6a20});
-MAT.portGreen=new THREE.MeshLambertMaterial({color:0x9dffb4,emissive:0x1d7a38});
-MAT.portHull=new THREE.MeshLambertMaterial({color:0x4c545a});
-MAT.portGlass=new THREE.MeshLambertMaterial({color:0x9fb4bc,transparent:true,opacity:0.3,side:THREE.DoubleSide,depthWrite:false});
-MAT.portOffice=new THREE.MeshLambertMaterial({color:0xb8b0a0});
-MAT.portTank=new THREE.MeshLambertMaterial({color:0x7a8288});
+MAT.portConcrete=pbrMat(TEX.concreteSet,{color:0xb4b6b5, roughness:0.97, normalScale:0.75});
+MAT.portCurb=pbrMat(TEX.concreteSet,{color:0xa8acaa, roughness:0.96, normalScale:0.6});
+MAT.portSteel=pbrMat(TEX.metalSet,{color:0xa8adb0, roughness:0.55, metalness:0.55});
+MAT.portSteelDark=pbrMat(TEX.metalSet,{color:0x7a8084, roughness:0.58, metalness:0.5});
+MAT.portRail=pbrMat(TEX.metalSet,{color:0x9a9fa2, roughness:0.5, metalness:0.6});
+MAT.portWarn=new THREE.MeshStandardMaterial({color:0xd9a12a, roughness:0.82});
+MAT.portLamp=new THREE.MeshStandardMaterial({color:0xffe8b8, emissive:0x8a6a20, roughness:0.6});
+MAT.portGreen=new THREE.MeshStandardMaterial({color:0x9dffb4, emissive:0x1d7a38, roughness:0.6});
+MAT.portHull=pbrMat(TEX.rustSet,{color:0x92999c, roughness:0.62, metalness:0.5});
+MAT.portGlass=new THREE.MeshStandardMaterial({color:0x9fb4bc,transparent:true,opacity:0.3,side:THREE.DoubleSide,depthWrite:false,roughness:0.12,metalness:0.1});
+MAT.portOffice=pbrMat(TEX.plasterSet,{color:0xc4bcac, roughness:0.95, normalScale:0.6});
+MAT.portTank=pbrMat(TEX.metalSet,{color:0x8a9196, roughness:0.52, metalness:0.55});
 
 // =====================================================================
 // 1) 基础工具

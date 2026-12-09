@@ -295,7 +295,7 @@ function addModVisuals(parts, key) {
     const IS = parts.ironSight;
     const OPTIC_PULL=0.19;
     const p0y = IS ? IS.y : -adsA.pos.y;
-    const p0z = IS ? IS.z : Math.min(0.03, adsA.pos.z+OPTIC_PULL);
+    const p0z = (IS ? IS.z : Math.min(0.03, adsA.pos.z+OPTIC_PULL)) + (typeof gunRailOffset==='function'?gunRailOffset(key,'optic'):0);
     if(!IS) adsA.pos.z -= OPTIC_PULL;
     if(optic === 'optic_reflex') {
       // 镜座把镜体抬离机匣顶: 冲锋枪/短枪的机匣很浅, 不抬会被枪身吃掉
@@ -304,8 +304,20 @@ function addModVisuals(parts, key) {
       riser.position.set(0, my-0.018, p0z-0.05); G.add(riser);
       const bxBase = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.016,0.04), gl);
       bxBase.position.set(0, my-0.006, p0z-0.05); G.add(bxBase);
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.028,0.022,0.005), new THREE.MeshLambertMaterial({color:0x8ac0e0}));
-      lens.position.set(0, my-0.002, p0z-0.07); G.add(lens);
+      // 2026-12-08: 以前这里是一整块实心蓝盒子 —— 从后面看镜内就是"黑色实心"。
+      // 现在改成无背板的镜框 + 透明镜片, 红点后面能透出场景。
+      const gw=0.030, gh=0.024, gz=p0z-0.07;
+      const frameMat=gl;
+      const fb=(w,h,d,x,y,zz)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),frameMat); m.position.set(x,y,zz); G.add(m); return m; };
+      fb(gw,0.004,0.006, 0, my+gh/2, gz);      // 上框
+      fb(gw,0.004,0.006, 0, my-gh/2, gz);      // 下框
+      fb(0.004,gh,0.006, -gw/2, my, gz);       // 左框
+      fb(0.004,gh,0.006,  gw/2, my, gz);       // 右框
+      const glass=new THREE.Mesh(new THREE.PlaneGeometry(gw-0.006,gh-0.006),
+        new THREE.MeshBasicMaterial({color:0x8ac0e0,transparent:true,opacity:0.10,depthWrite:false,side:THREE.DoubleSide}));
+      glass.position.set(0,my,gz-0.001); G.add(glass);
+      // 红点分划挂点 (70_optic_feel 在镜片上生成会漂移的点)
+      G.userData.reticleLens={pos:V3(0,my,p0z-0.0715),w:0.030,h:0.023,kind:'dot'};
       parts.opticSightY = my-0.002;   // 光学中心高度, 供 buildGunModel 算 sightAnchor
       if(!IS) adsA.pos.y += 0.015;
       if(!IS) adsA.pos.z += 0.06;
@@ -373,7 +385,7 @@ function addModVisuals(parts, key) {
   if(getModChoice(key, 'light') === 'light_flash') {
     const tl = clamp(Math.abs(muzz.z) * 0.16, 0.045, 0.075);   // 短枪(手枪)自动缩短
     const rr = 0.0115 * (0.55 + 0.45 * tl / 0.075);
-    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012;
+    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012 + (typeof gunRailOffset==='function'?gunRailOffset(key,'light'):0);
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr * 1.08, tl, 8), gm);
     tube.position.set(bx, by, bz); tube.rotation.x = HPI; G.add(tube);
     const head = new THREE.Mesh(new THREE.CylinderGeometry(rr * 1.26, rr, tl * 0.28, 8), gl);
@@ -390,7 +402,7 @@ function addModVisuals(parts, key) {
   if(getModChoice(key, 'light') === 'light_strobe') {
     const tl = clamp(Math.abs(muzz.z) * 0.15, 0.042, 0.070);
     const rr = 0.0135 * (0.55 + 0.45 * tl / 0.070);
-    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012;
+    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012 + (typeof gunRailOffset==='function'?gunRailOffset(key,'light'):0);
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr * 1.06, tl, 8), gm);
     tube.position.set(bx, by, bz); tube.rotation.x = HPI; G.add(tube);
     // 粗灯头 + 前端喇叭口 (爆闪灯的典型外形)
@@ -413,7 +425,7 @@ function addModVisuals(parts, key) {
   if(getModChoice(key, 'light') === 'light_laser') {
     const tl = clamp(Math.abs(muzz.z) * 0.13, 0.032, 0.058);
     const rr = 0.0102 * (0.55 + 0.45 * tl / 0.058);
-    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012;
+    const bx = -0.030, by = muzz.y + 0.012, bz = muzz.z + tl * 1.35 + 0.012 + (typeof gunRailOffset==='function'?gunRailOffset(key,'light'):0);
     const body = new THREE.Mesh(new THREE.BoxGeometry(rr * 3.5, rr * 2.2, tl * 0.82), gm);
     body.position.set(bx, by, bz); G.add(body);
     const mount = new THREE.Mesh(new THREE.BoxGeometry(rr * 2.7, rr * 0.55, tl * 0.62), gl);
@@ -471,7 +483,7 @@ function addModVisuals(parts, key) {
   const stk = getModChoice(key, 'stock');
   const rhA = parts.anchors && parts.anchors.rHand;
   if(rhA && stk && stk !== 'stock_standard') {
-    const sz = rhA.pos.z + 0.18, sy = rhA.pos.y + 0.030;
+    const sz = rhA.pos.z + 0.18 + (typeof gunRailOffset==='function'?gunRailOffset(key,'stock'):0), sy = rhA.pos.y + 0.030;
     if(stk === 'stock_heavy') {
       // 厚重颊托 + 橡胶托底
       bx(gl, 0.036, 0.030, 0.13, 0, sy, sz, G);

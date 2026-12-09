@@ -24,7 +24,8 @@ const SCOPE=(()=>{
     show:false,
     adsScale:2.4,          // 开镜时目镜 quad 的放大倍数(让镜片像贴到眼前)
     rt:null, cam:null, mat:null,
-    lens:null, baseR:0.017, lensPos:null
+    lens:null, baseR:0.017, lensPos:null,
+    eyeAlign:0, eyeDist:0, eyeAng:0, eyeRelief:0, eyeMove:0, eyeLat:0
   };
 
   const shV=`varying vec2 vUv;
@@ -33,6 +34,11 @@ void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,
   const shF=`uniform sampler2D tScope;
 uniform float uMode;     // 1 = 放大镜片, 0 = 只叠玻璃灰尘
 uniform float uDust;
+uniform float uEdgeDistortion;
+uniform float uAds;      // 0 = 腰射, 1 = 完全开镜
+uniform float uEye;      // 0 = 眼睛不在出瞳/眼点, 1 = 完全对准
+uniform float uZero;     // 归零: 分划在镜片里下移的归一化量
+uniform float uTime;
 varying vec2 vUv;
 
 float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -67,16 +73,52 @@ void main(){
     return;
   }
 
-  // ---- 放大镜片: 直接采样 RT, 不做桶形/鱼眼/色散 ----
-  vec2 uv=q*0.5+0.5;
-  vec3 c=texture2D(tScope,uv).rgb;
-  // 镜筒暗角 + 出瞳遮挡
+  // ---- 放大镜片 ----
+  // 2026-12-08 出瞳距/眼点:
+  //   uAds 低 = 枪没抵肩, uEye 低 = 眼睛不在镜筒轴线的出瞳位置上。
+  //   两者都会让镜内画面: 桶形畸变变强 → 横向拖影/抖动 → RGB 色散 → 豆形遮黑。
+  //   开镜到位(uAds,uEye≈1)时退化成原来的干净光学通道。
+  float hip=1.0-uAds;
+  float eyeOff=1.0-uEye;
+  float smear=clamp(hip*0.85+eyeOff*0.85,0.0,1.0);
+  float adsE=smoothstep(0.48,1.0,r)*clamp(uAds,0.0,1.0);
+  // 开镜后镜片边缘的桶形畸变 (ADS_EDGE): 中心保持干净, 越靠镜筒口越明显
+  float distort=uEdgeDistortion+hip*0.30+eyeOff*0.24+adsE*0.09;
+  float edge=smoothstep(0.10,1.0,r);
+  vec2 uv=0.5+q*(0.5*(1.0-distort*edge*r*r));
+  // 目镜没对准时画面沿视线"糊开"
+  uv.x+=sin(uv.y*29.0+uTime*2.6)*0.0048*smear;
+  uv.y+=cos(uv.x*23.0-uTime*2.2)*0.0040*smear;
+  // 色散: 腰射/脱离眼点时红蓝分离; 开镜后镜片边缘也有轻微色散
+  float ab=(0.0010+hip*0.0052+eyeOff*0.0042)*(0.25+edge)+adsE*0.0009;
+  vec3 c;
+  c.r=texture2D(tScope,uv+vec2(ab,0.0)).r;
+  c.g=texture2D(tScope,uv).g;
+  c.b=texture2D(tScope,uv-vec2(ab,0.0)).b;
+  // 轻微径向模糊 (只在没对准时明显)
+  vec2 px=vec2(0.0038)*smear;
+  vec3 blur=texture2D(tScope,uv+vec2(px.x,0.0)).rgb
+           +texture2D(tScope,uv-vec2(px.x,0.0)).rgb
+           +texture2D(tScope,uv+vec2(0.0,px.y)).rgb
+           +texture2D(tScope,uv-vec2(0.0,px.y)).rgb;
+  c=mix(c,blur*0.25,0.5*smear+adsE*0.10);   // 开镜后镜片边缘也做一点径向柔化
+  // 出瞳遮罩 = 经典"豆形"暗影: 眼睛偏得越多, 亮圈越小并偏移
+  vec2 off=vec2(0.20,0.07)*eyeOff+vec2(sin(uTime*0.7),cos(uTime*0.9))*0.03*eyeOff;
+  // 腰射时仍然保留画面(只是扭曲), 不要把镜片压成全黑 —— 出瞳遮黑只吃掉边缘
+  float clearR=mix(0.78,1.06,smoothstep(0.0,1.0,uEye));
+  float clear=1.0-smoothstep(clearR-0.18,clearR,length(q-off));
+  c*=clear*(0.78+0.22*uEye);
+  // 没对准时的重影 (像从镜筒外斜着看进去)
+  vec3 ghost=texture2D(tScope,uv+vec2(0.020*hip,0.008*hip)).rgb;
+  c=mix(c,ghost,0.30*hip);
+  // 镜筒暗角
   c*=1.0-smoothstep(0.62,1.0,r)*0.62;
-  // 分划: 细十字 + 中心点
-  float cross=1.0-smoothstep(0.0,0.009,min(abs(q.x),abs(q.y)));
+  // 分划: 细十字 + 中心点 (只在亮圈里); 归零时整体下移 uZero
+  vec2 zq=vec2(q.x,q.y+uZero);
+  float cross=1.0-smoothstep(0.0,0.009,min(abs(zq.x),abs(zq.y)));
   cross*=1.0-smoothstep(0.86,0.96,r);
-  c=mix(c,vec3(0.015),cross*0.85);
-  c=mix(c,vec3(0.015),1.0-smoothstep(0.0,0.012,r));
+  c=mix(c,vec3(0.015),cross*0.85*clear);
+  c=mix(c,vec3(0.015),1.0-smoothstep(0.0,0.012,length(zq)));
   // 玻璃灰尘
   c=mix(c,dustCol,dust*0.38);
   // 镜片外沿黑边
@@ -113,13 +155,46 @@ void main(){
         :((typeof getModChoice==='function')?getModChoice(key,'optic'):null);
     }catch(e){ return null; }
   }
+  // ---- 出瞳距 / 眼点 (2026-12-09 精确化 + 移动计算) ----
+  // vmCamera 固定在原点, 目镜在 st.lens 的世界坐标。
+  // 之前用 |lensPos| 与视线夹角: 眼睛偏轴时欧氏距离会偏大, 出瞳距不准。
+  // 现在按镜筒轴投影算真实出瞳距 = lensPos · axis, 侧向偏移单独算角度;
+  // 并把走路/冲刺的步伐起伏与呼吸算进"有效出瞳距" —— 移动时眼睛与目镜的距离会周期变化。
+  function sstep(a,b,x){ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); }
+  const _eyeV=new THREE.Vector3(), _eyeQ=new THREE.Quaternion(), _eyeFwd=new THREE.Vector3(), _eyeLat=new THREE.Vector3();
+  function eyeMetrics(){
+    if(!st.lens||!st.gun) return {eye:0,dist:9,ang:1,relief:0,axis:0,move:0,lateral:0,eff:9};
+    st.lens.getWorldPosition(_eyeV);
+    st.gun.getWorldQuaternion(_eyeQ);
+    _eyeFwd.set(0,0,-1).applyQuaternion(_eyeQ);          // 镜筒光轴(枪口方向)
+    const reliefDist=_eyeV.dot(_eyeFwd);                 // 眼睛到目镜平面沿光轴的距离
+    _eyeLat.copy(_eyeV).addScaledVector(_eyeFwd,-reliefDist);
+    const lateral=_eyeLat.length();
+    const ang=Math.atan2(lateral,Math.max(0.03,Math.abs(reliefDist)));
+    if(Math.abs(reliefDist)<1e-4) return {eye:0,dist:reliefDist,ang:ang,relief:0,axis:0,move:0,lateral:lateral,eff:reliefDist};
+    // ---- 移动时的出瞳距 ----
+    const p=(typeof player!=='undefined'&&player)?player:null;
+    const sp=p?Math.hypot(p.vel.x||0,p.vel.z||0):0;
+    const adsB=clamp((typeof VM!=='undefined'&&VM&&VM.adsBlend!=null)?VM.adsBlend:0,0,1);
+    const stance=p?(p.prone?0.45:(p.crouch?0.75:1)):1;
+    const moveAmp=0.012*clamp(sp/4.3,0,1.35)*stance;      // 走路约 ±0.6cm, 冲刺更大
+    const bobT=(typeof VM!=='undefined'&&VM&&VM.bobT)?VM.bobT:((p&&p._animT)||0);
+    const moveRelief=(Math.sin(bobT*2)+Math.sin(bobT*1.31+0.7)*0.35)*moveAmp;
+    const tSec=(typeof nowT==='number')?nowT:performance.now()/1000;
+    const breathe=Math.sin(tSec*1.7)*0.003*(p&&p.holdBreath?0.3:1)*adsB;
+    const eff=reliefDist+moveRelief+breathe;
+    const relief=1-sstep(0.004,0.032,Math.abs(eff-ADS_DIST));
+    const axis=1-sstep(0.018,0.12,ang);
+    return {eye:clamp(relief*axis,0,1),dist:reliefDist,ang:ang,relief:relief,axis:axis,
+            move:moveRelief,lateral:lateral,eff:eff};
+  }
   function modeOf(key){
     const d=(typeof WPN_DEFS!=='undefined')&&WPN_DEFS[key];
     if(!d) return 0;
     if(d.scoped) return 1;                 // 春田 PU / Kar98 ZF41 这类内建镜
     const o=opticOf(key);
-    if(o==='optic_2x'||o==='optic_4x') return 1;
-    if(o==='optic_reflex'||o==='optic_nvg') return 2;
+    if(o==='optic_2x'||o==='optic_4x'||o==='optic_acog'||o==='optic_elcan') return 1;
+    if(o==='optic_reflex'||o==='optic_nvg'||o==='optic_exps3'||o==='optic_t1') return 2;
     return 0;
   }
   function isLensOptic(key){ return modeOf(key)===1; }
@@ -136,10 +211,18 @@ void main(){
   }
 
   // ---- 目镜 quad ----
+  let blankTex=null;
   function ensureMat(){
     if(st.mat) return;
+    // 首帧/镜片出画时 RT 还没填: 用一块深色玻璃底色兜底, 避免目镜显示成"纯黑实心"
+    if(!blankTex){
+      const d=new Uint8Array([22,27,32,255]);
+      blankTex=new THREE.DataTexture(d,1,1,THREE.RGBAFormat);
+      blankTex.needsUpdate=true;
+    }
     st.mat=new THREE.ShaderMaterial({
-      uniforms:{ tScope:{value:null}, uMode:{value:1}, uDust:{value:st.dust} },
+      uniforms:{ tScope:{value:blankTex}, uMode:{value:1}, uDust:{value:st.dust}, uEdgeDistortion:{value:0.045},
+                 uAds:{value:0}, uEye:{value:0}, uZero:{value:0}, uTime:{value:0} },
       vertexShader:shV, fragmentShader:shF,
       // 目镜在镜筒里, 深度测试会被后端镜筒盖挡住; 直接盖在枪模上, 黑边负责收口
       transparent:true, depthTest:false, depthWrite:false, side:THREE.DoubleSide
@@ -224,6 +307,15 @@ void main(){
     st.mat.uniforms.tScope.value=st.rt.texture;
     st.mat.uniforms.uMode.value=1;
     st.mat.uniforms.uDust.value=st.dust;
+    // 出瞳/眼点 + 腰射扭曲: 每帧把"眼睛是否贴在目镜后"算进着色器
+    const em=eyeMetrics();
+    st.eyeAlign=em.eye; st.eyeDist=em.dist; st.eyeAng=em.ang;
+    st.eyeRelief=em.relief; st.eyeMove=em.move; st.eyeLat=em.lateral;
+    st.mat.uniforms.uAds.value=b;
+    st.mat.uniforms.uEye.value=em.eye;
+    st.mat.uniforms.uZero.value=(typeof ZERO!=='undefined'&&player&&player.curW)
+      ? clamp(ZERO.scopeOffset(player.curW,st.fov),-0.9,0.9) : 0;
+    st.mat.uniforms.uTime.value=(typeof nowT==='number')?nowT:(performance.now()/1000);
     st.show=true;
     return true;
   }

@@ -42,140 +42,99 @@ return `<filter id="${id}" x="-5%" y="-5%" width="110%" height="110%">`+
 `</filter>`;
 }
 // A one-pixel albedo keeps each surface its own colour while its local scan decodes.
-function surfaceMap(file, tileMeters, base, colorSpace = THREE.SRGBColorSpace) {
+const PBR_DIR = 'assets/materials/pbr/';
+function surfaceMap(file, tileMeters, base, colorSpace = THREE.SRGBColorSpace, repX = 1, repY = 1) {
   const texture = makeTex(1, 1, ctx => {
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, 1, 1);
   });
   texture.userData.tileMeters = tileMeters;
   texture.colorSpace = colorSpace;
+  texture.repeat.set(repX, repY);
   const image = new Image();
   image.onload = () => {
     texture.image = image;
     texture.needsUpdate = true;
   };
-  image.src = 'assets/materials/' + file + '.webp';
+  image.src = PBR_DIR + file + '.webp';
   return texture;
 }
+// Every environment surface now ships an albedo + OpenGL normal + roughness
+// triplet. The texture set is shared by every material that uses it, so a wall
+// and a kerb still line up on the same metric tile.
+function surfaceSet(name, tileMeters, base, repX = 1, repY = 1) {
+  const set = {
+    tileMeters,
+    map: surfaceMap(name + '_diff', tileMeters, base, THREE.SRGBColorSpace, repX, repY),
+    normal: surfaceMap(name + '_nor', tileMeters, '#8080ff', THREE.NoColorSpace, repX, repY),
+    rough: surfaceMap(name + '_rough', tileMeters, '#ffffff', THREE.NoColorSpace, repX, repY)
+  };
+  return set;
+}
+function setSetRepeat(set, repX, repY) {
+  set.map.repeat.set(repX, repY);
+  set.normal.repeat.set(repX, repY);
+  set.rough.repeat.set(repX, repY);
+}
+function pbrMat(set, opts = {}) {
+  // This scene uses a cheap hemispheric fill rather than a full probe rig.
+  // Capping metalness keeps back-lit steel from reading as a black silhouette
+  // while still giving the sky reflection somewhere to land.
+  const metalness = Math.min(opts.metalness !== undefined ? opts.metalness : 0, 0.32);
+  const mat = new THREE.MeshStandardMaterial({
+    map: set.map,
+    normalMap: set.normal,
+    roughnessMap: set.rough,
+    roughness: opts.roughness !== undefined ? opts.roughness : 0.92,
+    metalness,
+    color: opts.color !== undefined ? opts.color : 0xffffff,
+    vertexColors: !!opts.vertexColors,
+    transparent: !!opts.transparent,
+    opacity: opts.opacity !== undefined ? opts.opacity : 1,
+    alphaTest: opts.alphaTest || 0,
+    side: opts.side || THREE.FrontSide,
+    depthWrite: opts.depthWrite !== false
+  });
+  const ns = opts.normalScale !== undefined ? opts.normalScale : 0.8;
+  mat.normalScale.set(ns, ns);
+  mat.envMapIntensity = opts.envMapIntensity !== undefined ? opts.envMapIntensity : (metalness > 0.2 ? 1.6 : 1.0);
+  return mat;
+}
+function applySet(mat, set) {
+  mat.map = set.map;
+  mat.normalMap = set.normal;
+  mat.roughnessMap = set.rough;
+  mat.needsUpdate = true;
+}
+
 const TEX = {};
-// ---------- 草地: 斑块底噪 + 草叶簇 ----------
-TEX.grass=(function(){
-const R=texRng(11); let blades='';
-for(let i=0;i<240;i++){
-const x=R()*384, y=R()*384, l=3+R()*7, dx=(R()-0.5)*5;
-const c=['#7d8c52','#71824c','#657a44','#87965c'][(R()*4)|0];
-blades+=`<path d="M${x.toFixed(1)} ${y.toFixed(1)} q ${(dx*0.4).toFixed(1)} ${(-l*0.6).toFixed(1)} ${dx.toFixed(1)} ${(-l).toFixed(1)}" stroke="${c}" stroke-width="${(0.7+R()*0.9).toFixed(1)}" fill="none" opacity="${(0.35+R()*0.4).toFixed(2)}"/>`;
-}
-let patches='';
-for(let i=0;i<26;i++){
-const x=R()*384, y=R()*384, r=10+R()*34;
-patches+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${r.toFixed(0)}" ry="${(r*(0.5+R()*0.5)).toFixed(0)}" fill="${R()<0.5?'#5e6e40':'#77874e'}" opacity="${(0.12+R()*0.2).toFixed(2)}"/>`;
-}
-const body=
-`<defs>${svgGrain('gn','0.13','4',7)}${svgGrain('gn2','0.5','2',13)}</defs>`+
-`<rect width="384" height="384" fill="#6b7a48"/>`+
-`<rect width="384" height="384" filter="url(#gn)" opacity="0.22" style="mix-blend-mode:multiply"/>`+
-patches+
-`<rect width="384" height="384" filter="url(#gn2)" opacity="0.10" style="mix-blend-mode:overlay"/>`+
-blades;
-return svgTex(384,384,body,40,40,'#6b7a48');
-})();
-// ---------- 雪地: 微蓝阴影起伏 + 冰晶闪点 ----------
-TEX.snowGround=(function(){
-const R=texRng(21); let dots='', drifts='';
-for(let i=0;i<60;i++){ dots+=`<circle cx="${(R()*384).toFixed(0)}" cy="${(R()*384).toFixed(0)}" r="${(0.6+R()*1.2).toFixed(1)}" fill="#ffffff" opacity="${(0.5+R()*0.5).toFixed(2)}"/>`; }
-for(let i=0;i<20;i++){
-const x=R()*384,y=R()*384,r=16+R()*46;
-drifts+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${r.toFixed(0)}" ry="${(r*0.45).toFixed(0)}" fill="${R()<0.5?'#dfe6ee':'#f7fafd'}" opacity="${(0.2+R()*0.25).toFixed(2)}" transform="rotate(${(R()*180).toFixed(0)} ${x.toFixed(0)} ${y.toFixed(0)})"/>`;
-}
-const body=
-`<defs>${svgGrain('sn','0.06','4',3)}</defs>`+
-`<rect width="384" height="384" fill="#eef1f5"/>`+
-`<rect width="384" height="384" filter="url(#sn)" opacity="0.16" style="mix-blend-mode:multiply"/>`+
-drifts+dots;
-return svgTex(384,384,body,40,40,'#eef1f5');
-})();
-// ---------- 泥土: 大地色斑块 + 碎石 ----------
-TEX.dirt=(function(){
-const R=texRng(31); let pebbles='', patches='';
-for(let i=0;i<90;i++){
-const x=R()*384,y=R()*384,r=1+R()*3;
-pebbles+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${r.toFixed(1)}" ry="${(r*0.7).toFixed(1)}" fill="${R()<0.5?'#8d7d5d':'#5f5138'}" opacity="${(0.4+R()*0.4).toFixed(2)}"/>`;
-}
-for(let i=0;i<18;i++){
-const x=R()*384,y=R()*384,r=14+R()*44;
-patches+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${r.toFixed(0)}" ry="${(r*0.6).toFixed(0)}" fill="${R()<0.5?'#6d5d42':'#87765a'}" opacity="${(0.18+R()*0.2).toFixed(2)}"/>`;
-}
-const body=
-`<defs>${svgGrain('dn','0.09','4',5)}</defs>`+
-`<rect width="384" height="384" fill="#7a6a4e"/>`+
-patches+
-`<rect width="384" height="384" filter="url(#dn)" opacity="0.28" style="mix-blend-mode:multiply"/>`+
-pebbles;
-return svgTex(384,384,body,8,8,'#7a6a4e');
-})();
+const GROUND_REP = (MAP_SIZE + 40) / 2.0;
+// ---------- 地面: 真实扫描的枯草 / 雪 / 泥地 ----------
+TEX.grassSet = surfaceSet('grass', 2.0, '#6b7a48', GROUND_REP, GROUND_REP);
+TEX.grass = TEX.grassSet.map;
+TEX.snowSet = surfaceSet('snow', 2.0, '#eef1f5', GROUND_REP, GROUND_REP);
+TEX.snowGround = TEX.snowSet.map;
+TEX.dirtSet = surfaceSet('dirt', 1.3, '#7a6a4e', 8, 8);
+TEX.dirt = TEX.dirtSet.map;
 // Scale is the measured width of the photographed patch, in metres.
-TEX.brick = surfaceMap('red_brick_03', 1, '#77564b');
-TEX.plaster = surfaceMap('damaged_plaster', 3.7, '#aea297');
-TEX.stone = surfaceMap('japanese_stone_wall', 1.9, '#827e72');
-TEX.wood = surfaceMap('weathered_brown_planks', 1.8, '#705b4b');
+TEX.brickSet = surfaceSet('brick', 2.0, '#77564b');
+TEX.brick = TEX.brickSet.map;
+TEX.plasterSet = surfaceSet('plaster', 1.8, '#aea297');
+TEX.plaster = TEX.plasterSet.map;
+TEX.stoneSet = surfaceSet('stone', 3.0, '#827e72');
+TEX.stone = TEX.stoneSet.map;
+TEX.woodSet = surfaceSet('wood', 2.0, '#705b4b');
+TEX.wood = TEX.woodSet.map;
 TEX.woodDark = TEX.wood;
-// ---------- 沙袋: 错缝袋体 + 缝线 + 织物噪声 ----------
-TEX.sandbag=(function(){
-const R=texRng(91); const W=256,H=256; let bags='';
-for(let y=0,ri=0;y<H;y+=44,ri++){
-const off=ri%2?44:0;
-for(let x=-88;x<W;x+=88){
-const rr=140+R()*26, gg=125+R()*20, bb=88+R()*16;
-const cx2=x+off+44, cy2=y+22;
-bags+=`<g><ellipse cx="${cx2}" cy="${cy2+3}" rx="41" ry="18" fill="#4c422c" opacity="0.5"/>`+
-`<ellipse cx="${cx2}" cy="${cy2}" rx="40" ry="18" fill="rgb(${rr|0},${gg|0},${bb|0})"/>`+
-`<ellipse cx="${cx2}" cy="${cy2-5}" rx="34" ry="10" fill="rgb(${Math.min(255,rr*1.13)|0},${Math.min(255,gg*1.12)|0},${Math.min(255,bb*1.1)|0})" opacity="0.5"/>`+
-`<path d="M${cx2-38} ${cy2} a 38 16 0 0 0 76 0" stroke="rgba(80,70,45,0.75)" stroke-width="1.4" fill="none" stroke-dasharray="3 2.4"/>`+
-`<line x1="${cx2-40}" y1="${cy2-2}" x2="${cx2-32}" y2="${cy2-8}" stroke="rgba(90,78,50,0.8)" stroke-width="2"/>`+
-`</g>`;
-}
-}
-const body=
-`<defs>${svgGrain('sbn','0.5','2',18)}</defs>`+
-`<rect width="256" height="256" fill="#9a8a62"/>`+bags+
-`<rect width="256" height="256" filter="url(#sbn)" opacity="0.10" style="mix-blend-mode:multiply"/>`;
-return svgTex(256,256,body,2,2,'#9a8a62');
-})();
-// ---------- 金属: 拉丝 + 划痕 + 锈斑 ----------
-TEX.metal=(function(){
-const R=texRng(101); let scr='', rust='';
-for(let i=0;i<14;i++){
-const y=R()*256;
-scr+=`<line x1="${(R()*256).toFixed(0)}" y1="${y.toFixed(0)}" x2="${(R()*256).toFixed(0)}" y2="${(y+(R()-0.5)*30).toFixed(0)}" stroke="${R()<0.5?'#71776a':'#3f443c'}" stroke-width="${(0.6+R()*0.9).toFixed(1)}" opacity="${(0.3+R()*0.4).toFixed(2)}"/>`;
-}
-for(let i=0;i<8;i++){
-const x=R()*256,y=R()*256,r=3+R()*10;
-rust+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${r.toFixed(0)}" ry="${(r*0.7).toFixed(0)}" fill="#6e4a2c" opacity="${(0.2+R()*0.3).toFixed(2)}"/>`+
-`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${(r*0.5).toFixed(0)}" ry="${(r*0.35).toFixed(0)}" fill="#7d5836" opacity="${(0.3+R()*0.3).toFixed(2)}"/>`;
-}
-const body=
-`<defs>${svgGrain('mn','0.02 0.3','3',6)}${svgGrain('mn2','0.6','2',19)}</defs>`+
-`<rect width="256" height="256" fill="#5a5f56"/>`+
-`<rect width="256" height="256" filter="url(#mn)" opacity="0.14" style="mix-blend-mode:overlay"/>`+
-scr+rust+
-`<rect width="256" height="256" filter="url(#mn2)" opacity="0.08" style="mix-blend-mode:multiply"/>`;
-return svgTex(256,256,body,1,1,'#5a5f56');
-})();
+// ---------- 沙袋: 粗麻布扫描 + 缝线 ----------
+TEX.sandbagSet = surfaceSet('sandbag', 0.55, '#9a8a62', 2, 2);
+TEX.sandbag = TEX.sandbagSet.map;
+// ---------- 金属: 磨损钢板 + 划痕 + 锈斑 ----------
+TEX.metalSet = surfaceSet('metal', 2.0, '#5a5f56');
+TEX.metal = TEX.metalSet.map;
 // ---------- 树皮: 纵向沟壑 ----------
-TEX.bark=(function(){
-const R=texRng(111); let ridges='';
-for(let x=0;x<256;x+=10){
-const w2=4+R()*6, c=60+R()*30;
-ridges+=`<rect x="${x}" y="0" width="${w2.toFixed(0)}" height="256" fill="rgb(${c|0},${(c*0.8)|0},${(c*0.55)|0})" opacity="0.85"/>`;
-if(R()<0.5){ ridges+=`<path d="M${x+2} ${(R()*256).toFixed(0)} q ${(R()-0.5)*8} 30 ${(R()-0.5)*6} ${(50+R()*80).toFixed(0)}" stroke="#33261675" stroke-width="2" fill="none"/>`; }
-}
-const body=
-`<defs>${svgGrain('bkn','0.08 0.4','4',25)}</defs>`+
-`<rect width="256" height="256" fill="#5d4c36"/>`+ridges+
-`<rect width="256" height="256" filter="url(#bkn)" opacity="0.25" style="mix-blend-mode:multiply"/>`;
-return svgTex(256,256,body,1,2,'#5d4c36');
-})();
+TEX.barkSet = surfaceSet('bark', 1.0, '#5d4c36', 1, 2);
+TEX.bark = TEX.barkSet.map;
 // ---------- 树叶: 多层叶簇(带透明) ----------
 TEX.leaves=(function(){
 const R=texRng(121); let leaves='';
@@ -193,29 +152,9 @@ leaves+=`<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${(3+R()*5).toFi
 }
 return svgTex(256,256,leaves,1,1,null);
 })();
-// ---------- 瓦顶: 弧形瓦排 + 行间阴影 + 破损瓦 ----------
-TEX.roof=(function(){
-const R=texRng(131); const W=512,H=512; let tiles='';
-for(let y=0,ri=0;y<H;y+=48,ri++){
-tiles+=`<rect x="0" y="${y+40}" width="${W}" height="10" fill="#3a2420" opacity="0.55"/>`;
-const off=ri%2?30:0;
-for(let x=-60;x<W;x+=60){
-const rr=100+R()*30, gg=58+R()*16, bb=46+R()*14;
-if(R()<0.05){ tiles+=`<rect x="${x+off+1}" y="${y+1}" width="58" height="44" fill="#241814"/>`; continue; }
-const slip=R()<0.12? 4:0;
-tiles+=`<g><path d="M${x+off} ${y+slip} h 60 v 40 a 30 9 0 0 1 -60 0 z" fill="rgb(${rr|0},${gg|0},${bb|0})"/>`+
-`<path d="M${x+off} ${y+slip} h 60 v 5 h -60 z" fill="rgb(${Math.min(255,rr*1.2)|0},${Math.min(255,gg*1.2)|0},${Math.min(255,bb*1.2)|0})" opacity="0.5"/>`+
-`<path d="M${x+off} ${y+slip+36} a 30 9 0 0 0 60 0 v 4 a 30 9 0 0 1 -60 0 z" fill="#241511" opacity="0.5"/>`+
-`<line x1="${x+off}" y1="${y+slip}" x2="${x+off}" y2="${y+slip+42}" stroke="#2e1b16" stroke-width="1.6" opacity="0.6"/></g>`;
-if(R()<0.18){ tiles+=`<ellipse cx="${(x+off+16+R()*30).toFixed(0)}" cy="${(y+10+R()*24).toFixed(0)}" rx="${(4+R()*8).toFixed(0)}" ry="${(3+R()*5).toFixed(0)}" fill="#5d7350" opacity="${(0.2+R()*0.25).toFixed(2)}"/>`; }
-}
-}
-const body=
-`<defs>${svgGrain('rn','0.2','3',17)}</defs>`+
-`<rect width="512" height="512" fill="#50302a"/>`+tiles+
-`<rect width="512" height="512" filter="url(#rn)" opacity="0.13" style="mix-blend-mode:multiply"/>`;
-return svgTex(512,512,body,2,2,'#6e4438');
-})();
+// ---------- 瓦顶: 陶瓦扫描 ----------
+TEX.roofSet = surfaceSet('roof', 2.5, '#6e4438', 2, 2);
+TEX.roof = TEX.roofSet.map;
 // ---------- 干草: 定向草秆 ----------
 TEX.hay=(function(){
 const R=texRng(141); let strands='';
@@ -243,11 +182,18 @@ const body=`<rect width="128" height="128" fill="#2e2f2a"/>`+t;
 return svgTex(128,128,body,1,4,'#2e2f2a');
 })();
 // ---------- CQB: 铁锈 (集装箱/废弃车体) ----------
-TEX.rust = surfaceMap('rusty_metal_04', 2, '#806d60');
+TEX.rustSet = surfaceSet('rust', 2.0, '#806d60');
+TEX.rust = TEX.rustSet.map;
 // ---------- CQB: 混凝土 (隔离墩/路障) ----------
-TEX.concrete = surfaceMap('concrete_wall_006', 2, '#89867d');
-TEX.corrugated = surfaceMap('worn_corrugated_iron', 1.8, '#737777');
-TEX.corrugatedNormal = surfaceMap('worn_corrugated_iron_normal', 1.8, '#8080ff', THREE.NoColorSpace);
+TEX.concreteSet = surfaceSet('concrete', 2.71, '#89867d');
+TEX.concrete = TEX.concreteSet.map;
+TEX.asphaltSet = surfaceSet('asphalt', 2.0, '#696a69');
+TEX.asphalt = TEX.asphaltSet.map;
+TEX.corrugatedSet = surfaceSet('corrugated', 1.8, '#737777');
+TEX.corrugated = TEX.corrugatedSet.map;
+TEX.corrugatedNormal = TEX.corrugatedSet.normal;
+TEX.leavesGroundSet = surfaceSet('leavesGround', 2.0, '#72665a', 1, 1);
+TEX.roadPaint = surfaceMap('road_paint_diff', 1.0, '#c6c0af');
 // ---------- CQB: 碎玻璃 (地面贴片/窗面) ----------
 TEX.glassCrack=(function(){
 const R=texRng(97); let shards='';
@@ -272,38 +218,35 @@ const body=`<rect width="256" height="256" fill="rgba(190,215,220,0.10)"/>`+shar
 return svgTex(256,256,body,1,1,null);
 })();
 const MAT = {
-grass: new THREE.MeshLambertMaterial({map:TEX.grass, vertexColors:true}),
-brick: new THREE.MeshLambertMaterial({map:TEX.brick}),
-plaster: new THREE.MeshLambertMaterial({map:TEX.plaster}),
-stone: new THREE.MeshLambertMaterial({map:TEX.stone}),
-wood: new THREE.MeshLambertMaterial({map:TEX.wood}),
-woodDark: new THREE.MeshLambertMaterial({map:TEX.woodDark,color:0x92877e}),
-sandbag: new THREE.MeshLambertMaterial({map:TEX.sandbag}),
-metal: new THREE.MeshLambertMaterial({map:TEX.metal}),
-metalDark: new THREE.MeshLambertMaterial({color:0x3a3d38}),
-bark: new THREE.MeshLambertMaterial({map:TEX.bark}),
-leaves: new THREE.MeshLambertMaterial({map:TEX.leaves, transparent:true, alphaTest:0.5, side:THREE.DoubleSide}),
-roof: new THREE.MeshLambertMaterial({map:TEX.roof}),
-hay: new THREE.MeshLambertMaterial({map:TEX.hay}),
-rubble: new THREE.MeshLambertMaterial({color:0x8a8378}),
-hedge: new THREE.MeshLambertMaterial({map:TEX.leaves,transparent:true,alphaTest:0.4}),
-tentA: new THREE.MeshLambertMaterial({color:0x5e6244}),
-tentB: new THREE.MeshLambertMaterial({color:0x565a3e}),
-craterRim: new THREE.MeshLambertMaterial({color:0x5d5344}),
+grass: pbrMat(TEX.grassSet,{vertexColors:true, roughness:1.0, normalScale:0.65}),
+brick: pbrMat(TEX.brickSet,{roughness:0.96, normalScale:0.9}),
+plaster: pbrMat(TEX.plasterSet,{roughness:0.97, normalScale:0.9}),
+stone: pbrMat(TEX.stoneSet,{roughness:0.96, normalScale:0.9}),
+wood: pbrMat(TEX.woodSet,{roughness:0.94, normalScale:0.85}),
+woodDark: pbrMat(TEX.woodSet,{color:0x8d8175, roughness:0.94, normalScale:0.85}),
+sandbag: pbrMat(TEX.sandbagSet,{roughness:1.0, normalScale:1.1}),
+metal: pbrMat(TEX.metalSet,{roughness:0.6, metalness:0.55, normalScale:0.9}),
+metalDark: pbrMat(TEX.metalSet,{color:0x4a4d48, roughness:0.56, metalness:0.5, normalScale:0.8}),
+bark: pbrMat(TEX.barkSet,{roughness:0.98, normalScale:1.0}),
+leaves: new THREE.MeshStandardMaterial({map:TEX.leaves, transparent:true, alphaTest:0.5, side:THREE.DoubleSide, roughness:0.9}),
+roof: pbrMat(TEX.roofSet,{roughness:0.93, normalScale:0.9}),
+hay: new THREE.MeshStandardMaterial({map:TEX.hay, roughness:1.0}),
+rubble: pbrMat(TEX.concreteSet,{color:0x8a8378, roughness:1.0, normalScale:0.7}),
+hedge: new THREE.MeshStandardMaterial({map:TEX.leaves, transparent:true, alphaTest:0.4, side:THREE.DoubleSide, roughness:0.9}),
+tentA: pbrMat(TEX.sandbagSet,{color:0x6c7050, roughness:1.0, normalScale:0.5}),
+tentB: pbrMat(TEX.sandbagSet,{color:0x62664a, roughness:1.0, normalScale:0.5}),
+craterRim: pbrMat(TEX.dirtSet,{color:0x7a6b56, roughness:1.0, normalScale:0.7}),
 // ---- CQB 破旧街道材质 (阴暗街区) ----
-containerRust: new THREE.MeshPhongMaterial({
-  map:TEX.corrugated, normalMap:TEX.corrugatedNormal, normalScale:new THREE.Vector2(0.6,0.6),
-  color:0xc6a48b, specular:0x394249, shininess:16
-}),
-containerTop: new THREE.MeshLambertMaterial({color:0x5a5248}),         // 箱顶加强框
-carRust: new THREE.MeshLambertMaterial({map:TEX.rust,color:0xe3ddd3}), // 废弃车体
-concreteBarrier: new THREE.MeshLambertMaterial({map:TEX.concrete}),    // 混凝土隔离墩
-cardboard: new THREE.MeshLambertMaterial({color:0x8a7a62}),            // 纸箱
-woodPallet: new THREE.MeshLambertMaterial({color:0x6b5f4a}),           // 托盘
-glass: new THREE.MeshLambertMaterial({color:0x9fb4bc,transparent:true,opacity:0.28,side:THREE.DoubleSide,depthWrite:false}), // 玻璃
-glassCrack: new THREE.MeshLambertMaterial({map:TEX.glassCrack,transparent:true,opacity:0.42,side:THREE.DoubleSide,depthWrite:false}), // 裂玻璃
-glassGround: new THREE.MeshLambertMaterial({map:TEX.glassCrack,transparent:true,opacity:0.34,depthWrite:false}), // 地面碎玻璃
-puddle: new THREE.MeshLambertMaterial({color:0x2e3a3e,transparent:true,opacity:0.82}), // 积水
+containerRust: pbrMat(TEX.corrugatedSet,{color:0xc6a48b, roughness:0.62, metalness:0.45, normalScale:0.9}),
+containerTop: new THREE.MeshStandardMaterial({color:0x5a5248, roughness:0.8, metalness:0.2}), // 箱顶加强框
+carRust: pbrMat(TEX.rustSet,{color:0xd8d0c4, roughness:0.8, metalness:0.3, normalScale:0.9}), // 废弃车体
+concreteBarrier: pbrMat(TEX.concreteSet,{roughness:0.98, normalScale:0.8}),    // 混凝土隔离墩
+cardboard: new THREE.MeshStandardMaterial({color:0x8a7a62, roughness:1.0}),            // 纸箱
+woodPallet: pbrMat(TEX.woodSet,{color:0x8a7b62, roughness:0.96}),           // 托盘
+glass: new THREE.MeshStandardMaterial({color:0x9fb4bc,transparent:true,opacity:0.28,side:THREE.DoubleSide,depthWrite:false,roughness:0.08,metalness:0.1}), // 玻璃
+glassCrack: new THREE.MeshStandardMaterial({map:TEX.glassCrack,transparent:true,opacity:0.42,side:THREE.DoubleSide,depthWrite:false,roughness:0.15}), // 裂玻璃
+glassGround: new THREE.MeshStandardMaterial({map:TEX.glassCrack,transparent:true,opacity:0.34,depthWrite:false,roughness:0.3}), // 地面碎玻璃
+puddle: new THREE.MeshStandardMaterial({color:0x2e3a3e,transparent:true,opacity:0.82,roughness:0.12,metalness:0.2}), // 积水
 };
 MAT.containerDoor = MAT.containerRust.clone();
 MAT.containerDoor.color.set(0xaabbb3);
@@ -311,7 +254,13 @@ MAT.containerDoor.color.set(0xaabbb3);
 MAT.grass.color.set(THEME.ground);
 MAT.leaves.color.set(THEME.leaf);
 MAT.roof.color.set(THEME.roof);
-if(THEME.snow){ MAT.grass.map=TEX.snowGround; MAT.sandbag.color.set(0xd8dade); MAT.hay.color.set(0xcfd2d6); MAT.stone.color.set(0xc8ccd2); }
+if(THEME.snow){
+  applySet(MAT.grass,TEX.snowSet);
+  setSetRepeat(TEX.snowSet,GROUND_REP,GROUND_REP);
+  MAT.sandbag.color.set(0xd8dade);
+  MAT.hay.color.set(0xcfd2d6);
+  MAT.stone.color.set(0xc8ccd2);
+}
 if(CAMPAIGN.theme==='loess'){ MAT.stone.color.set(0xd8c8a0); MAT.plaster.color.set(0xe0d0a8); }
 // CQB 阴暗街区: 全面低饱和压暗, 砖石呈脏灰, 木料发黑, 沙袋褪色
 if(THEME.cqb){
@@ -327,13 +276,13 @@ MAT.metalDark.color.set(0x34362f);
 MAT.hedge.color.set(0x5a5c46);
 }
 if (CAMPAIGN.layout === 'cqb') {
-  MAT.pave = new THREE.MeshLambertMaterial({map:surfaceMap('asphalt_04', 4, '#696a69'), color:0xa1a6a9});
-  MAT.roadPaint = new THREE.MeshLambertMaterial({map:surfaceMap('worn_road_paint', 1, '#c6c0af'), color:0xd6b06a});
+  MAT.pave = pbrMat(TEX.asphaltSet,{color:0xa1a6a9, roughness:0.95, normalScale:0.8});
+  MAT.roadPaint = new THREE.MeshStandardMaterial({map:TEX.roadPaint, color:0xffffff, roughness:0.98});
 }
 if (CAMPAIGN.id === 'bfruins') {
-  MAT.grass.map = surfaceMap('leaf_scattered_gravel', 1.8, '#72665a');
-  const yardRepeat = (MAP_SIZE + 40) / MAT.grass.map.userData.tileMeters;
-  MAT.grass.map.repeat.set(yardRepeat, yardRepeat);
+  applySet(MAT.grass,TEX.leavesGroundSet);
+  const yardRepeat = (MAP_SIZE + 40) / TEX.leavesGroundSet.tileMeters;
+  setSetRepeat(TEX.leavesGroundSet,yardRepeat,yardRepeat);
   MAT.grass.color.set(0xe3e0d7);
   MAT.plaster.color.set(0xe7e6dc);
   MAT.brick.color.set(0xe0d4c8);
@@ -344,7 +293,7 @@ if (CAMPAIGN.id === 'bfruins') {
   MAT.rubble.color.set(0xb5b4ad);
 }
 // 雪檐房顶覆盖: 雪地战役给屋顶叠加一层带出檐的积雪盖板 (作为屋顶子节点, 随屋顶坍塌一并消失)
-MAT.snowCap=new THREE.MeshLambertMaterial({color:0xedf2f8});
+MAT.snowCap=new THREE.MeshStandardMaterial({color:0xedf2f8, roughness:0.9});
 function addSnowCap(rm){
 if(!THEME.snow||!rm||!rm.geometry||!rm.geometry.parameters) return rm;
 const gp=rm.geometry.parameters;

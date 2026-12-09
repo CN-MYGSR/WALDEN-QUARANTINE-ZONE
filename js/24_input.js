@@ -141,7 +141,7 @@ const KEY_ACTIONS=[
 {a:'jump',       n:'跳跃',        d:'Space'},
 {a:'leanL',      n:'左探头',      d:'KeyQ'},
 {a:'leanR',      n:'右探头',      d:'KeyE'},
-{a:'reload',     n:'换弹',        d:'KeyR'},
+{a:'reload',     n:'换弹/查弹',    d:'KeyR'},
 {a:'crouch',     n:'蹲下',        d:'KeyC'},
 {a:'prone',      n:'趴下',        d:'KeyZ'},
 {a:'brace',      n:'架枪',        d:'KeyX'},
@@ -164,7 +164,8 @@ const KEY_ACTIONS=[
 {a:'bag',        n:'背包面板',    d:'Tab'},
 {a:'score',      n:'计分板',      d:'KeyP'},
 {a:'nvg',        n:'夜视/面罩（轻按）', d:'KeyN'},
-{a:'flashLight', n:'手电/激光指示器', d:'KeyG'},
+{a:'flashLight', n:'手电/激光指示器', d:'KeyT'},
+{a:'malf',      n:'排障',            d:'KeyG'},
 {a:'map',        n:'大地图',      d:'KeyM'},
 {a:'squadAttack',n:'小队·攻击',   d:'KeyT'},
 {a:'squadFollow',n:'小队·跟随',   d:'KeyY'},
@@ -179,6 +180,11 @@ for(const k in DEFAULT_KEYS) o[k]=DEFAULT_KEYS[k];
 try{
 const raw=JSON.parse(localStorage.getItem('bf_keys_v1')||'{}');
 for(const k in o) if(typeof raw[k]==='string'&&raw[k]) o[k]=raw[k];
+// 2026-12-08: 排障使用 G, 手电/激光改到 T。旧键位存档若仍把手电绑在 G, 自动迁走, 避免一键两用
+if(raw.malf===undefined){
+o.malf='KeyG';
+if(o.flashLight==='KeyG') o.flashLight='KeyT';
+}
 }catch(e){}
 return o;
 })();
@@ -377,6 +383,7 @@ cycleFoodSel(){ // J: 切换食物
 if(typeof cycleFood==='function') cycleFood();
 },
 classSkill(){ // B: 兵种技能
+if(typeof TACTICAL!=='undefined'&&TACTICAL.useSkill()) return;
 if(player.cls===4&&!player.onVehicle&&!player.onMG&&!player.onAT&&!player.onAA&&!player.onMortar){
 engBuild(player);
 } else if(player.cls===2&&!player.onVehicle&&!player.onMG&&!player.onAT&&!player.onAA&&!player.onMortar){
@@ -505,6 +512,11 @@ if(isKey(e,'bag')){
 if(isKey(e,'score')){ document.getElementById('scoreboard').style.display='block'; updateScoreboard(); }
 if(isKey(e,'medwheel')){ e.preventDefault(); if(!e.repeat) toggleMedWheel(); return; }
 if(e.repeat) return;
+// 手臂全黑 (75_bodyrules): 跳跃/蹲/趴/架枪/探头都不允许, 提示并拦截
+if(typeof BODYRULES!=='undefined'&&BODYRULES.handsLocked()&&
+   (isKey(e,'jump')||isKey(e,'crouch')||isKey(e,'prone')||isKey(e,'brace')||isKey(e,'leanL')||isKey(e,'leanR'))){
+  BODYRULES.warnLocked('手臂全黑 · 无法改变姿势'); e.preventDefault(); return;
+}
 { const c=canonKey(e.code); if(c) keys[c]=true; }
 if(!player.alive||!pointerLocked) return;
 if(isKey(e,'ammoShop')&&ammoShopCanOpen()){ e.preventDefault(); ammoShopOpen(); return; }
@@ -513,13 +525,17 @@ if(typeof bagPanelKey==='function'&&bagPanelKey(e.code,e.shiftKey)) return;
 // N: 轻按切换本局选定的头部装备 —— 面罩模式切面罩, 夜视模式切夜视仪
 if(isKey(e,'nvg')){ if(typeof toggleHeadgear==='function') toggleHeadgear(); }
 if(isKey(e,'flashLight')&&typeof flashToggle==='function') flashToggle();
-if(isKey(e,'reload')) tryReload();
+// G = 排障 (武器卡壳时); 没有卡壳则不做事
+if(isKey(e,'malf')&&typeof MALF!=='undefined') MALF.tryClear();
+if(isKey(e,'reload')){ if(typeof ammoCheckKeyDown==='function') ammoCheckKeyDown(); }   // 按住查弹 / 双击换弹 (67_ammocheck)
 if(isKey(e,'crouch')) InputActions.toggleCrouch();
 if(isKey(e,'prone')) InputActions.toggleProne();
 if(isKey(e,'brace')) InputActions.toggleBrace();
 if(isKey(e,'slot1')) switchSlot(0);
 if(isKey(e,'slot2')) switchSlot(1);
  if(isKey(e,'melee')){
+ // 开镜后 V = 归零 (预估距离后调准星 Y); 不在开镜状态才走近战/垂直起降
+ if(typeof ZERO!=='undefined'&&ZERO.tryKey()) return;
  if(player.onVehicle&&player.onVehicle.kind==='plane'&&player.onVehicle.def.vtol&&player.onVehicle.playerDriven) InputActions.vtolToggle();
  else InputActions.melee();
  }
@@ -542,6 +558,7 @@ if(isKey(e,'map')) toggleBigMap(true);
 });
 addEventListener('keyup',e=>{
 { const c=canonKey(e.code); if(c) keys[c]=false; }
+if(isKey(e,'reload')&&typeof ammoCheckKeyUp==='function') ammoCheckKeyUp();   // 松手收起查弹浮层 / 判定双击换弹
 if(isKey(e,'score')) document.getElementById('scoreboard').style.display='none';
 if(isKey(e,'map')) toggleBigMap(false);
 });
@@ -567,6 +584,8 @@ if(e.button===2){
 mouse2Down=true;
 // 手雷状态下右键专用于投掷(就位=开始蓄力, 投掷动画中=忽略), 一律不触发开镜
 if(VM.state==='nade'){ if(player.nadeHeld) InputActions.nadeChargeStart(); return; }
+// 手臂全黑 (75_bodyrules): 无法开镜
+if(typeof BODYRULES!=='undefined'&&BODYRULES.handsLocked()){ BODYRULES.warnLocked('手臂全黑 · 无法开镜'); return; }
 if(player.alive&&!player.onMG&&handsFreeVeh()&&!player.onAT&&!player.onAA&&!player.onMortar){
 if(SETTINGS.adsToggle) player.ads=!player.ads;
 else player.ads=true;
@@ -625,6 +644,37 @@ const dir=up?'high':'low';                                 // 下滚=低位, 上
 if(player.carry!==dir&&typeof setCarryStance==='function') setCarryStance(dir);
 },{passive:false});
 let lockGraceUntil=0; // 修复: 指针锁定切换后浏览器可能给出一次异常巨大的 movementX 导致视角瞬移
+// ===== 瞄准死区 (2026-12-05) =====
+// 开镜后把鼠标位移先累加进 _aimDzAcc, 只有超过死区半径的部分才转视角; 剩余位移留在死区里,
+// 并按 ~0.12s 时间常数泄漏。这样高回报率鼠标(1000Hz, 单事件常 <1px)的微抖动被吃掉,
+// 而持续缓慢的瞄准位移只付出 ~1px 的延迟, 不会真的"推不动"。腰射时死区随 adsBlend 归零。
+const AIM_DEADZONE_PX=1.15;              // 死区半径(鼠标计数), 1px 级; 手感可用下面一行整体缩放
+const AIM_DEADZONE_SCALE=1.0;            // 调试/画质档位可在这里统一缩放
+const _aimDzAcc={x:0,y:0}, _aimDzT={t:0};
+function aimDeadzone(mx,my){
+  const adsB=(typeof VM!=='undefined'&&VM)?clamp(VM.adsBlend||0,0,1):0;
+  const dz=AIM_DEADZONE_PX*AIM_DEADZONE_SCALE*adsB;
+  if(dz<=0.01){ _aimDzAcc.x=0; _aimDzAcc.y=0; return [mx,my]; }
+  // 时间泄漏: 相邻事件的间隔按指数衰减残量, 停手时死区不会把输入"存起来"后突然吐出去
+  const nowMs=performance.now();
+  if(_aimDzT.t>0){
+    const gap=(nowMs-_aimDzT.t)/1000;
+    if(gap>0.2){ _aimDzAcc.x=0; _aimDzAcc.y=0; }   // 长时间没动(切面板/卡顿)直接清零
+    else { const leak=Math.exp(-gap/0.12); _aimDzAcc.x*=leak; _aimDzAcc.y*=leak; }
+  }
+  _aimDzT.t=nowMs;
+  _aimDzAcc.x+=mx; _aimDzAcc.y+=my;
+  const len=Math.hypot(_aimDzAcc.x,_aimDzAcc.y);
+  if(len<=dz){
+    // 死区内: 不转视角, 但保留残量; 枪模晃动用过滤后的 0, 避免微抖带着枪一起颤
+    return [0,0];
+  }
+  const k=(len-dz)/len;
+  const outX=_aimDzAcc.x*k, outY=_aimDzAcc.y*k;
+  // 留在死区内的残量 = 半径 dz 的那个向量, 方向不变
+  _aimDzAcc.x-=outX; _aimDzAcc.y-=outY;
+  return [outX,outY];
+}
 addEventListener('mousemove',e=>{
 // 药品轮盘优先: 打开时鼠标方向用来选格, 不再转视角
 // (桌面端指针锁定没有光标, 只能靠方向选; 这里放在锁定判断之前, 丢锁定时也还能选)
@@ -638,6 +688,10 @@ if(performance.now()<lockGraceUntil) return;
  if(!isFinite(mx)||!isFinite(my)) return;
  if(mx>160)mx=160; else if(mx<-160)mx=-160; // 钳制单事件位移, 消除1帧瞬转尖峰
  if(my>160)my=160; else if(my<-160)my=-160;
+ // 瞄准死区: 只在徒步持枪时生效(载具/炮位不套用, 那些视角本来就该跟手)
+ if(!player.onVehicle&&!player.onMG&&!player.onAT&&!player.onAA&&!player.onMortar){
+   const _dz=aimDeadzone(mx,my); mx=_dz[0]; my=_dz[1];
+ } else { _aimDzAcc.x=0; _aimDzAcc.y=0; }
  if(player.onVehicle&&player.onVehicle.kind==='plane') my=-my; // 飞机拉杆反转: 鼠标上推=推杆(机头下压)
 const d=WPN_DEFS[VM.key]||{};
 // 灵敏度按真实开镜倍率补偿(含 2×/4× 改件, 见 14b 的 adsFovOf)
@@ -652,6 +706,8 @@ document.addEventListener('pointerlockchange',()=>{
 if(TOUCHUI) return;
 pointerLocked=document.pointerLockElement===renderer.domElement;
 lockGraceUntil=performance.now()+120;
+// 死区残量在切出/失焦时清空, 防止回到游戏瞬间吐出一坨积压位移
+_aimDzAcc.x=0; _aimDzAcc.y=0; _aimDzT.t=0;
 toggleBigMap(false);
 if(!pointerLocked&&player.alive&&player.deployed&&!matchOver){
 if(typeof medWheelIsOpen==='function'&&medWheelIsOpen()) closeMedWheel();
@@ -666,13 +722,21 @@ function lockPointer(){
 if(TOUCHUI){ pointerLocked=true; return; }
 try{ const r=renderer.domElement.requestPointerLock(); if(r&&r.catch) r.catch(()=>{}); }catch(e){}
 }
-function tryReload(){
+function tryReload(quick){
 const w=player.curW;
-if(!w||player.onMG||!handsFreeVeh()||player.onAT||player.onAA) return;
-if(VM.state!=='idle') return;
-if(w.mag>=w.def.mag||w.reserve<=0) return;
+if(!w||player.onMG||!handsFreeVeh()||player.onAT||player.onAA) return false;
+// 卡壳时必须先按 G 排障
+if(typeof MALF!=='undefined'&&w.jam){ MALF.onTriggerBlocked(w); return false; }
+// 弹匣系统: 换弹 = 抽旧匣 + 插备用匣 (备用匣从背包取出, 见 69_mags)
+if(typeof MAGS!=='undefined'&&MAGS.usesMag(w)){
+  if(!player.alive||!player.deployed||matchOver) return false;
+  return MAGS.reload(w,!!quick);
+}
+if(VM.state!=='idle') return false;
+if(w.mag>=w.def.mag||w.reserve<=0) return false;
 VM.state='reload'; VM.stateT=0; VM.stateDur=w.def.reload;
 vmSndFlags={};
+return true;
 }
 function switchSlot(i){
 if(i===player.curSlot||!player.slots[i]||player.onMG||!handsFreeVeh()||player.onAT||player.onAA) return;

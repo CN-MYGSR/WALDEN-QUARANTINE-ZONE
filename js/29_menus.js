@@ -487,6 +487,8 @@ p.stamina=1; p.suppressV=0; p.bloom=0;
 p.ads=false; p.holdBreath=false; VM.adsBlend=0;
 // 相机沿本地 -Z 看向前方，出生时朝向地图中心。
 p.yaw=Math.atan2(p.pos.x,p.pos.z); p.pitch=0;
+// 镜头惯性: 出生瞬间让相机朝向与瞄准角重合, 避免镜头从上一局的方向甩过来
+p.viewYaw=p.yaw; p.viewPitch=p.pitch; p.viewInit=true;
 let primaryKey=loan?(CAMPAIGN.rangeOnly?rangeWeapon():'m4'):META.loadout.primary;
 // SCAV 拾荒者: 主武器由 ensureScavLoadout() 每局随机, 不走仓库校验 (随机到的枪不需要玩家拥有)
 const _scavL=(!loan&&typeof ensureScavLoadout==='function')?ensureScavLoadout():null;
@@ -509,7 +511,7 @@ if(_scavL){ _scavL.primary=primaryKey; _scavL.secondary=secondaryKey; _scavL.arm
 const wkeys=[primaryKey,secondaryKey].filter(Boolean);
 p.slots=wkeys.map(k=>{
 const md=moddedDef(k)||WPN_DEFS[k];
-return {key:k,def:md,mag:0,reserve:0,ammo:''};
+return {key:k,def:md,mag:0,reserve:0,ammo:'',magLoaded:false};
 });
 p.curSlot=0; p.curW=p.slots[0];
 // 投掷物自费: 这里不再按兵种免费发放, 实际数量由 applyDeployLoadout / deployPlayer 从带入量写入
@@ -582,6 +584,9 @@ if(typeof storyMapBlocked==='function'&&storyMapBlocked()){
 }
 // 新的一局: 允许 applyDeployLoadout 发放带入的弹药盒(重生时不重复)
 RUN._loadoutApplied=false;
+// 实体弹匣: 每局重新发放 (挡住重生重复发放) + 清掉上一局掉在地上的匣 (见 69_mags)
+RUN.mags=[]; RUN.loose={}; RUN._magsApplied=false;
+if(typeof MAGS!=='undefined'){ try{ MAGS.cancelPending(false); MAGS.clearGround(); }catch(e){} }
 RUN.stowedWeapons={};
 clearTimeout(RUN.deathTimer); RUN.deathTimer=0; RUN.lossSettled=false;
 RUN.secure=[]; RUN.grid={pack:{},chest:{}};

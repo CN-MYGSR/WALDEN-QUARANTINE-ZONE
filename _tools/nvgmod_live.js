@@ -27,15 +27,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   log('=== 1. 夜视仪白天过曝 ===');
   log('当前是夜晚(NIGHT): ' + await ev(`NIGHT`));
-  log('装备夜视仪并激活: ' + await ev(`(function(){
-    try{ META.owned.nvg=1; RUN.nvgBrought=true; setModChoice('m4','gear','gear_nvg'); PLAYER_MODS.m4=PLAYER_MODS.m4||{}; PLAYER_MODS.m4.gear='gear_nvg'; player.alive=true; player.curW={key:'m4'}; }catch(e){ return 'EXC '+e.message; }
+  log('GPNVG-18 装备并激活: ' + await ev(`(function(){
+    try{ META.owned.nvg_pano=1; RUN.nvgBrought=true; RUN.nvgKey='nvg_pano'; RUN.headGear='nvg'; setModChoice('m4','gear','gear_none'); player.alive=true; player.curW={key:'m4'}; }catch(e){ return 'EXC '+e.message; }
     const before=renderer.toneMappingExposure;
     NVG.toggle();
     const active=NVG.active();
     let e2=before; for(let i=0;i<60;i++){ NVG.update(1/30); e2=renderer.toneMappingExposure; }
     NVG.toggle();
     // 还原, 避免游戏循环拿假玩家状态报错
-    player.alive=false; player.curW=null; setModChoice('m4','gear','gear_none'); RUN.nvgBrought=false;
+    player.alive=false; player.curW=null; RUN.nvgBrought=false; RUN.nvgKey=''; RUN.headGear='';
     return 'active='+active+' · 白天过曝曝光 '+before.toFixed(2)+'→'+e2.toFixed(2)+' (期望显著增大)';
   })()`));
 

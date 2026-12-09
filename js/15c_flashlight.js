@@ -119,7 +119,8 @@ const LASER={ beam:null, dot:null, zero:30, maxLen:70 };
 })();
 const _lzFrom=new THREE.Vector3(), _lzTo=new THREE.Vector3(), _lzDir=new THREE.Vector3();
 const _lzAxis=new THREE.Vector3(0,0,-1);
-const _lzEmitter=new THREE.Vector3(), _lzRaycaster=new THREE.Raycaster(), _lzNdc=new THREE.Vector2();
+const _lzEmitter=new THREE.Vector3(), _lzForwardPoint=new THREE.Vector3(), _lzLaserAxis=new THREE.Vector3(0,0,-1);
+const _lzRaycaster=new THREE.Raycaster(), _lzNdc=new THREE.Vector2();
 function laserHide(){ if(LASER.beam) LASER.beam.visible=false; if(LASER.dot) LASER.dot.visible=false; }
 function updateLaserBeam(){
   const f=camForward();
@@ -127,16 +128,22 @@ function updateLaserBeam(){
   if(parts&&parts.gun&&parts.laserEmit){
     _lzEmitter.copy(parts.laserEmit);
     parts.gun.localToWorld(_lzEmitter);
+    _lzForwardPoint.copy(parts.laserEmit).add(parts.laserDir||_lzLaserAxis);
+    parts.gun.localToWorld(_lzForwardPoint);
     _lzEmitter.project(vmCamera);
     _lzNdc.set(_lzEmitter.x,_lzEmitter.y);
     _lzRaycaster.setFromCamera(_lzNdc,camera);
     _lzRaycaster.ray.at(0.32,_lzFrom);
+    _lzForwardPoint.project(vmCamera);
+    _lzNdc.set(_lzForwardPoint.x,_lzForwardPoint.y);
+    _lzRaycaster.setFromCamera(_lzNdc,camera);
+    _lzRaycaster.ray.at(LASER.zero,_lzTo);
   } else {
     const r=camRight();
     const k=1-VM.adsBlend*0.7;   // 开镜时枪口向中间收拢
-  _lzFrom.set(camera.position.x+r.x*0.13*k, camera.position.y-0.085*k, camera.position.z+r.z*0.13*k);
+    _lzFrom.set(camera.position.x+r.x*0.13*k, camera.position.y-0.085*k, camera.position.z+r.z*0.13*k);
+    _lzTo.set(camera.position.x+f.x*LASER.zero, camera.position.y+f.y*LASER.zero, camera.position.z+f.z*LASER.zero);
   }
-  _lzTo.set(camera.position.x+f.x*LASER.zero, camera.position.y+f.y*LASER.zero, camera.position.z+f.z*LASER.zero);
   _lzDir.copy(_lzTo).sub(_lzFrom).normalize();
   // 落点: 打到世界就停在表面, 没打到就拉到最大射程
   let dist=LASER.maxLen;
@@ -170,13 +177,13 @@ function flashToggle(){
   const mod=lightModOf();
   // 爆闪手电: 不常亮, G = 触发爆闪
   if(mod==='light_strobe'){ return strobeFire(); }   // ⚠️ 必须 return strobeFire() —— 冷却中它返回 false
-  if(mod!=='light_flash'&&mod!=='light_laser'){
+  if(!['light_flash','light_laser','light_m600','light_peq15','light_dbala3'].includes(mod)){
     if(typeof showScorePop==='function') showScorePop('当前武器未安装照明改件');
     return false;
   }
   FLASH.want=!FLASH.want;
   if(typeof AudioSys!=='undefined'&&AudioSys.click) AudioSys.click(FLASH.want?1500:900,0.28,0.045);
-  const nm=(mod==='light_laser')?'激光指示器':'战术手电';
+  const nm=(mod==='light_laser'||mod==='light_peq15'||mod==='light_dbala3')?'激光指示器':'战术手电';
   if(typeof showScorePop==='function') showScorePop(nm+(FLASH.want?' · 开':' · 关'));
   return true;
 }
@@ -245,8 +252,8 @@ const _flV=new THREE.Vector3(), _flFrom=new THREE.Vector3(0,0,-1), _flBeam=new T
 function updateFlashlight(dt){
   // 1) 解析状态
   const _lm=lightModOf();
-  FLASH.isLaser=(_lm==='light_laser');
-  FLASH.hasMod=(_lm==='light_flash'||_lm==='light_laser');
+  FLASH.isLaser=(_lm==='light_laser'||_lm==='light_peq15'||_lm==='light_dbala3');
+  FLASH.hasMod=(_lm==='light_flash'||_lm==='light_laser'||_lm==='light_m600'||_lm==='light_peq15'||_lm==='light_dbala3');
   const on=!!(FLASH.want&&FLASH.hasMod&&flashHandheld());
   if(on!==FLASH.on){
     FLASH.on=on;

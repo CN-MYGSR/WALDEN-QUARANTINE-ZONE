@@ -127,19 +127,22 @@ renderBagPanel = function(){
 };
 
 // ==================== Loot: 掉落表注入弹药 ====================
-// 模块: Loot · 调用入口: lootTargetNear → rollCrateLootList / registerCorpse → rollCorpseLoot
-// 0–4 级弹药掉落权重: 越高级越稀有; rich 用于敌方精锐/高级容器
+// 按口径掉落 (2026-12-09): 步枪/手枪各从常见口径池中抽, 再按等级权重抽弹种。
 function randomAmmoLootKey(rich,cal='rifle'){
-  if(cal==='heavy') return AMMO_KEYS_BY_CAL.heavy;
-  const table = rich
-    ? [['ammo_rip',0.08],['ammo_std',0.27],['ammo_m855',0.32],['ammo_m995',0.23],['ammo_ap',0.10]]
-    : [['ammo_rip',0.24],['ammo_std',0.46],['ammo_m855',0.22],['ammo_m995',0.06],['ammo_ap',0.02]];
-  let r=Math.random(), acc=0;
-  for(const [k,w] of table){
-    acc+=w;
-    if(r<=acc) return cal==='pistol'?k.replace('ammo_','ammo_pistol_'):k;
-  }
-  return ammoKeyOfCaliber(cal);
+ const rifleCals=['556x45','545x39','792x57','762x54r','30-06','58x42','792x33'];
+ const pistolCals=['9x19','45acp','762x25','763x25','50ae'];
+ if(cal==='heavy') return ammoKeyOfCaliber('mortar');
+ const pool=cal==='pistol'?pistolCals:rifleCals;
+ const calKey=pool[Math.floor(Math.random()*pool.length)]||'556x45';
+ const table = rich
+   ? [[0,0.08],[1,0.27],[2,0.32],[3,0.23],[4,0.10]]
+   : [[0,0.24],[1,0.46],[2,0.22],[3,0.06],[4,0.02]];
+ let r=Math.random(), acc=0;
+ for(const [tier,w] of table){
+   acc+=w;
+   if(r<=acc) return ammoCalKey(calKey,ammoNearestTier(calKey,tier));
+ }
+ return ammoKeyOfCaliber(calKey);
 }
 function randomPlateLootKey(){
   const r=Math.random();

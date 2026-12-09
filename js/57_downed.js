@@ -50,7 +50,7 @@ function goDown(s,attacker){
 
 function reviveUnit(s,byWhom){
   if(!canBeRescued(s)) return false;
-  s.downed=false; s.downT=0; s.rescueProg=0; s.downAttacker=null;
+  s.downed=false; s.downT=0; s.rescueProg=0; s.downAttacker=null; s.concussionT=0;
   s.hp=Math.max(1,DOWN_REVIVE_HP);
   s.invulT=DOWN_INVUL_T;
   s.prone=false;
@@ -153,6 +153,7 @@ function updatePlayerDowned(dt){
   const p=player;
   p.prone=true; p.crouch=false; p.ads=false; p.braced=false;
   p.downT-=dt;
+  if(p.concussionT>0) p.concussionT=Math.max(0,p.concussionT-dt);
   downedHudRefresh();
   // ⚠️ 走 _dieRaw: 直接 p.die() 会被包装再判一次「可倒地」→ 无限倒地
   if(p.downT<=0){ p.downed=false; (p._dieRaw||p.die).call(p,p.downAttacker,false); }
@@ -198,7 +199,7 @@ function downedHudRefresh(){
   let html='';
   if(player&&player.downed){
     const sec=Math.max(0,Math.ceil(player.downT));
-    html='<div class="dhTitle">已 倒 地</div><div class="dhRow">等待救援 · 剩余 <b>'+sec+'</b> 秒</div>';
+    html='<div class="dhTitle">'+(player.concussionT>0?'脑 震 荡 · 已 倒 地':'已 倒 地')+'</div><div class="dhRow">等待救援 · 剩余 <b>'+sec+'</b> 秒</div>';
   } else if(player&&player.rescueTarget){
     const pct=Math.round(Math.min(1,(player.rescueProg||0)/DOWN_RESCUE_T)*100);
     html='<div class="dhTitle">救 援 中</div><div class="dhBar"><i style="width:'+pct+'%"></i></div>';

@@ -1,0 +1,15 @@
+'use strict';
+const http=require('http'),fs=require('fs'),path=require('path'),WS=require('./ws'),{spawn}=require('child_process');
+const PORT=9898,URL='http://127.0.0.1:8123/index.html',OUT=process.argv[2]||'outputs/npc_aim.png'; const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const ud=path.join(require('os').tmpdir(),'aim_'+Date.now()); const proc=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port='+PORT,'--user-data-dir='+ud,'--window-size=1280,760','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--mute-audio','about:blank'],{stdio:'ignore'}); await sleep(2500); let list=null; for(let i=0;i<30;i++){try{list=await new Promise((res,rej)=>http.get('http://127.0.0.1:'+PORT+'/json/list',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>res(JSON.parse(d)))}).on('error',rej));if(list&&list.length)break;}catch(e){await sleep(500)}} const page=(list||[]).find(t=>t.type==='page'); const ws=new WS(page.webSocketDebuggerUrl,{perMessageDeflate:false}); let id=0,pend={}; ws.on('message',m=>{const j=JSON.parse(m);if(j.id&&pend[j.id])pend[j.id](j);if(j.method==='Runtime.exceptionThrown')console.error('EXC',(j.params.exceptionDetails.exception||{}).description||j.params.exceptionDetails.text)}); await new Promise(r=>ws.on('open',r)); const rpc=(me,pa)=>new Promise(r=>{const i=++id;pend[i]=r;ws.send(JSON.stringify({id:i,method:me,params:pa||{}}))}); const ev=async e=>{const o=await rpc('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});if(o.result&&o.result.exceptionDetails)return 'EXC '+((o.result.exceptionDetails.exception||{}).description||'');return o.result&&o.result.result?o.result.result.value:JSON.stringify(o)}; await rpc('Page.enable');await rpc('Runtime.enable'); await rpc('Page.addScriptToEvaluateOnNewDocument',{source:'Math.random=()=>0.02;'}); await rpc('Page.navigate',{url:URL}); await sleep(12000); await ev(`(function(){try{el('menu').classList.add('hidden');startMatch();showDeploy(false);selectedSpawn=-1;deployPlayer();return 'ok'}catch(e){return 'ERR '+e.message}})()`); await sleep(2000); console.log(await ev(`(function(){
+ const m=buildSoldierMesh(0,'QA-AIM');
+ m.root.position.set(player.pos.x,0,player.pos.z-3.2);
+ m.root.rotation.set(0,0,0);
+ m.armR.sh.rotation.set(-0.6,0,-0.25); m.armR.el.rotation.x=-1.5;
+ m.armL.sh.rotation.set(-1.3,0,0.45); m.armL.el.rotation.x=-0.2;
+ m.gunG.position.set(0.14,0.4,0.36);
+ m.gunG.rotation.set(0,Math.PI,0);
+ const gun=worldGunModel('rifle',0,'m4'); gun.rotation.y=Math.PI; m.gunG.add(gun);
+ player.yaw=0; player.viewYaw=0; player.pitch=-0.12; player.viewPitch=-0.12;
+ return 'placed';
+})()`)); await sleep(1200); const o=await rpc('Page.captureScreenshot',{format:'png'}); if(o.result&&o.result.data)fs.writeFileSync(OUT,Buffer.from(o.result.data,'base64')); console.log('saved',OUT); ws.close();proc.kill();process.exit(0)})().catch(e=>{console.error(e.stack||e.message);process.exit(1)});

@@ -17,6 +17,10 @@ return;
 }
 // 救援倒地队友 (优先级高于其它交互) —— 由 57_downed 提供
 if(typeof playerTryRescue==='function'&&playerTryRescue()) return;
+// 治疗受伤的友军 AI —— 由 74_medic 提供 (需医疗包/绷带, 贴身读条)
+if(typeof MEDIC!=='undefined'&&MEDIC.tryHeal()) return;
+// 地上的弹匣: 必须对着模型才捡 (距离 + 瞄准锥, 见 69_mags)
+if(typeof MAGS!=='undefined'&&MAGS.tryPickup()) return;
 {
 const m2=MORTARS.find(m=>m.alive&&!m.user&&Math.hypot(m.x-player.pos.x,m.z-player.pos.z)<2.8);
 if(m2){
@@ -34,6 +38,7 @@ player.onMG=mg; mg.user=player;
 player.pos.x=mg.x-Math.sin(mg.face)*0.85;
 player.pos.z=mg.z-Math.cos(mg.face)*0.85;
 player.yaw=mg.face+Math.PI; player.pitch=0; player.ads=false;
+player.viewYaw=player.yaw; player.viewPitch=player.pitch;
 VM.root.visible=false;
 document.getElementById('heatWrap').style.display='block';
 return;
@@ -74,6 +79,8 @@ return;
 let camTrauma=0, dmgFlash=0;
 function addTrauma(x){ camTrauma=Math.min(1.2,camTrauma+x); }
 function updatePlayer(dt){
+if(typeof MAGS!=='undefined'){ try{ MAGS.tick(); }catch(e){} }
+if(typeof MALF!=='undefined'){ try{ MALF.update(dt); }catch(e){} }
 if(!player.alive){ return; }
 // 倒地: 不能移动/开火/交互 (视角仍可转 —— 鼠标监听在 24_input, 只要求 player.alive)
 // 倒计时与 HUD 由 57_downed 的 updatePlayerDowned 负责
@@ -133,7 +140,7 @@ if(p.onMortar){ updatePlayerMortar(dt); return; }
 const fwd=(keys.KeyW?1:0)-(keys.KeyS?1:0);
 const str=(keys.KeyD?1:0)-(keys.KeyA?1:0);
 if(p.pendingBuild&&VM.state==='build'&&(fwd!==0||str!==0||keys.Space)){ cancelBuild(p); showScorePop('建造已取消'); }
-const wantSprint=keys.ShiftLeft&&fwd>0&&!p.ads&&p.stamina>0.05&&!p.crouch&&p.bandaging<=0&&!(p.limbs&&p.limbs.legs<25);
+const wantSprint=keys.ShiftLeft&&fwd>0&&!p.ads&&p.stamina>0.05&&!p.crouch&&p.bandaging<=0&&!(p.limbs&&p.limbs.legs<25)&&(typeof TRAUMA==='undefined'||!TRAUMA.staggered());
 if(wantSprint&&p.prone) p.prone=false;
 if(wantSprint) p.braced=false;
 p.sprinting=wantSprint;
@@ -141,10 +148,12 @@ p.holdBreath=keys.ShiftLeft&&p.ads;
 let leanTgt=0;
 if(!p.sprinting&&!p.prone&&p.onGround&&!p.braced&&!(typeof BAG_UI!=='undefined'&&BAG_UI.open)){ leanTgt=(keys.KeyQ?-1:0)+(keys.KeyE?1:0); }
 p.leanT=dampF(p.leanT,leanTgt,10,dt);
-if(p.sprinting){ p.stamina=Math.max(0,p.stamina-dt*0.11*(p.stimT>0?0:1)); p.stamUseT=nowT; }
-else if(p.holdBreath){ const aimLoad=(typeof weaponAimStaminaMul==="function")?weaponAimStaminaMul(p.curW):1; p.stamina=Math.max(0,p.stamina-dt*0.16*aimLoad*(p.stimT>0?0:1)); p.stamUseT=nowT; }
-else if(p.ads){ const aimLoad=(typeof weaponAimStaminaMul==="function")?weaponAimStaminaMul(p.curW):1; p.stamina=Math.max(0,p.stamina-dt*0.025*aimLoad*(p.stimT>0?0:1)); p.stamUseT=nowT; }
-else if(nowT-(p.stamUseT||0)>1) p.stamina=Math.min(1,p.stamina+dt*0.16*(typeof tarkovStaminaMul==='function'?1/Math.max(0.5,tarkovStaminaMul(p)):1));
+// 气胸/踉跄会加快体力消耗 (73_trauma)
+const _traumaDM=(typeof TRAUMA!=='undefined'&&TRAUMA.staminaDrainMul)?TRAUMA.staminaDrainMul():1;
+if(p.sprinting){ p.stamina=Math.max(0,p.stamina-dt*0.11*_traumaDM*(p.stimT>0?0:1)); p.stamUseT=nowT; }
+else if(p.holdBreath){ const aimLoad=(typeof weaponAimStaminaMul==="function")?weaponAimStaminaMul(p.curW):1; p.stamina=Math.max(0,p.stamina-dt*0.16*aimLoad*_traumaDM*(p.stimT>0?0:1)); p.stamUseT=nowT; }
+else if(p.ads){ const aimLoad=(typeof weaponAimStaminaMul==="function")?weaponAimStaminaMul(p.curW):1; p.stamina=Math.max(0,p.stamina-dt*0.025*aimLoad*_traumaDM*(p.stimT>0?0:1)); p.stamUseT=nowT; }
+else if(nowT-(p.stamUseT||0)>1) p.stamina=Math.min(1,p.stamina+dt*0.16*(typeof tarkovStaminaMul==='function'?1/Math.max(0.5,tarkovStaminaMul(p)):1)*(typeof TRAUMA!=='undefined'?TRAUMA.staminaRegenMul():1));
 if(p.holdBreath&&p.stamina<=0.02) p.holdBreath=false;
 let speed=p.prone?1.15:p.crouch?2.2:(p.sprinting?6.4:4.3);
 // ===== 高低姿态持枪对移动速度的影响 =====
@@ -161,6 +170,7 @@ if(nowT-(p.wireT||-9)<0.3) speed*=0.42;
 if(p.limbs&&p.limbs.legs<35) speed*=0.55; // 腿部受伤: 一瘸一拐
 if(p.limbs&&p.limbs.legs<15) speed*=0.55;
 if(typeof tarkovSpeedMul==='function') speed*=tarkovSpeedMul(p); // 背包超重/骨折/失血减速
+if(typeof TRAUMA!=='undefined') speed*=TRAUMA.speedMul();       // 踉跄/气胸减速
 const sy=Math.sin(p.yaw), cy=Math.cos(p.yaw);
 let mx=(-sy*fwd + cy*str), mz=(-cy*fwd - sy*str);
 const ml=Math.hypot(mx,mz);
@@ -170,7 +180,7 @@ if(p.braced){ mx=0; mz=0; }
 const accel=p.onGround?38:6;
 p.vel.x=dampF(p.vel.x,mx*speed,accel*dt>1?12:accel,dt);
 p.vel.z=dampF(p.vel.z,mz*speed,accel*dt>1?12:accel,dt);
-if(keys.Space&&p.onGround&&p.stamina>0.05){
+if(keys.Space&&p.onGround&&p.stamina>0.05&&(typeof TRAUMA==='undefined'||!TRAUMA.staggered())&&(typeof BODYRULES==='undefined'||!BODYRULES.handsLocked())){
 // 面朝窗户/低矮掩体时, 跳跃键优先触发翻越 (58_vault); 翻不过去才照常跳
 if(!(typeof vaultTry==='function'&&vaultTry())){
 p.vel.y=4.6; p.onGround=false; p.stamina-=0.05; p.stamUseT=nowT; p.crouch=false; p.prone=false; p.braced=false;
@@ -217,7 +227,9 @@ const w=p.curW;
 p.fireT-=dt;
 p.bloom=Math.max(0,p.bloom-dt*4);
 if(mouseDown&&w&&VM.state==='idle'&&p.fireT<=0&&!matchOver&&!p.sprinting&&p.bandaging<=0&&!(typeof BAG_UI!=='undefined'&&BAG_UI.open)){
-if(w.mag>0){
+if(typeof MALF!=='undefined'&&MALF.jammed(w)){
+if(!p.fireHeld) MALF.onTriggerBlocked(w);   // 卡壳: 扣扳机只出提示, 必须按 G 排障
+}else if(w.mag>0){
 if(w.def.type==='auto'||!p.fireHeld){
 playerShoot(w);
 }
@@ -236,7 +248,13 @@ updateInteractHint();
 }
 function playerShoot(w){
 const p=player;
+// 故障 (72_malf): 卡壳不能开火; 每次扣扳机先判定是否出现新故障
+if(typeof MALF!=='undefined'){
+if(MALF.jammed(w)) return;
+if(MALF.tryMalfunction(w)) return;
+}
 w.mag--;
+if(typeof MALF!=='undefined') MALF.onShot(w);
 p.fireT=60/w.def.rpm;
 const dir=camForward();
 if(w.def.mortar){
@@ -265,6 +283,12 @@ if(p.limbs&&p.limbs.arms<35) spread*=1.5; // 手臂受伤: 持枪不稳
 if(typeof painSpreadMul==='function') spread*=painSpreadMul(p); // 止痛药/吗啡: 准度提升 (疼痛时手抖)
 if(p.holdBreath) spread*=0.4;
 if(p.braced) spread*=0.35;
+// 过热惩罚 (72_malf): 连续扫射枪管过热, 散布变大
+if(typeof MALF!=='undefined') spread*=MALF.spreadMul(w);
+// 痉挛/踉跄 (73_trauma): 手抖/站不稳, 散布明显变大
+if(typeof TRAUMA!=='undefined') spread*=TRAUMA.spreadMul();
+// 手臂受伤 (75_bodyrules): 按剩余血量降低射击精度
+if(typeof BODYRULES!=='undefined') spread*=BODYRULES.spreadMul();
 const rv=camRight(), uv=rv.clone().cross(dir).negate();
 dir.addScaledVector(rv,rand(-spread,spread)).addScaledVector(uv,rand(-spread,spread)).normalize();
 p.bloom=Math.min(1,p.bloom+0.16);
@@ -411,6 +435,16 @@ if(typeof nearestDownedMateNear==='function'){
 const _dm=nearestDownedMateNear(player.pos.x,player.pos.z,DOWN_RESCUE_R+0.8);
 if(_dm){ setInter('救援 '+((_dm.name)||'队友'),'救援'); return; }
 }
+// 治疗受伤的友军 AI (74_medic)
+if(typeof MEDIC!=='undefined'){
+const _ally=MEDIC.nearestAllyNear(player.pos.x,player.pos.z,2.6);
+if(_ally){ setInter('治疗 '+((_ally.name)||'队友'),'治疗队友'); return; }
+}
+// 掉在地上的弹匣: 瞄准它才提示 (与 tryInteract 的顺序一致)
+if(typeof MAGS!=='undefined'&&MAGS.aimedInfo){
+const _mi=MAGS.aimedInfo();
+if(_mi){ setInter('拾取 '+_mi.label,'拾取弹匣'); return; }
+}
 if(GAMEMODE==='extract'&&typeof INTERACT_LOOT!=='undefined'&&INTERACT_LOOT){
 const isCorpse=INTERACT_LOOT.kind==='corpse';
 const open=typeof LOOT_UI!=='undefined'&&LOOT_UI.open;
@@ -461,18 +495,22 @@ if(!m) return;
 const hide=!player.alive||!player.deployed||player.onVehicle||player.chute
 ||player.onMG||player.onAT||player.onAA||player.onMortar;
 if(m.root.visible===hide) m.root.visible=!hide;
-if(hide) return;
-// 第一人称: 头/手臂/背枪隐藏(视模已有手), 只显示躯干与腿
+if(hide){ if(m.torsoG) m.torsoG.visible=true; return; }
+// 第一人称: 头/手臂/背枪隐藏(视模已有手), 躯干与腿保留
+// 2026-12-08 修穿模: 躯干(含胸甲/背包/肩部)在近裁剪面内会糊住镜头 ——
+// 站立/蹲下改为把身体后移得更远, 趴下时躯干整体不画(腿仍保留)。
 m.headG.visible=false;
 m.armL.sh.visible=false; m.armR.sh.visible=false;
 m.gunG.visible=false;
+m.torsoG.visible=!player.prone;
 m.tag.visible=false;
 m.root.position.copy(player.pos);
 // 玩家朝向 = (-sin(yaw), -cos(yaw)); 士兵模型面朝局部+Z → 需要 yaw+π
 m.root.rotation.set(0,player.yaw+Math.PI,0);
-// 身体后置于摄像机之后, 不遮挡前方视野 (趴下时几乎对齐, 胸在镜头正下前方属正常)
+// 身体后置于摄像机之后, 不遮挡前方视野。蹲/趴时躯干会穿过近裁剪面,
+// 因此加大后移量; 趴下时躯干整体不画(腿仍保留), 避免糊住镜头。
 const prone=player.prone, crouch=player.crouch&&!prone;
-const back=prone?0.05:(crouch?0.14:0.16)+(player.ads?0.05:0);
+const back=prone?0.05:(crouch?0.36:0.30)+(player.ads?0.05:0);
 m.root.position.x+=Math.sin(player.yaw)*back;
 m.root.position.z+=Math.cos(player.yaw)*back;
 // 侧身探头: 身体同步倾斜(与第三人称一致)

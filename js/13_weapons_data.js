@@ -79,14 +79,79 @@ p320:    { name:'SIG P320', mode:'半自动', type:'semi', snd:'pistol', dmg:26,
  hk416:   { name:'HK416', mode:'全自动', type:'auto', snd:'rifle', dmg:27, headMul:1.9, rpm:700, mag:30, reserve:150, reload:2.4, spreadHip:2.8, spreadAds:0.31, recoil:0.66, recSide:0.40, adsFov:54, kick:0.05, tracer:3 },
 };
 // ---------- BF7 / BF8 武器库：轻量聚合入口 ----------
+// 口径细分 (2026-12-09): 弹药按真实口径分开, 不再只用 rifle/pistol/heavy 三大类。
+// tiers 是该口径实际能买到的弹种等级 (0 RIP / 1 普通 / 2 钢芯 / 3 钨芯 / 4 AP)。
+const AMMO_CAL_META={
+ '30-06': { name:'.30-06 斯普林菲尔德', family:'rifle',  tiers:[0,1,2,3], rounds:20, priceMul:1.15, weightMul:1.05 },
+ '792x57':{ name:'7.92×57mm 毛瑟',       family:'rifle',  tiers:[0,1,2,3,4], rounds:20, priceMul:1.05, weightMul:1.05 },
+ '792x33':{ name:'7.92×33mm Kurz',       family:'rifle',  tiers:[1,2], rounds:30, priceMul:0.95 },
+ '65x50': { name:'6.5×50mm 有坂',        family:'rifle',  tiers:[1,2,3], rounds:20, priceMul:1.0 },
+ '762x54r':{ name:'7.62×54mmR',          family:'rifle',  tiers:[0,1,2,3,4], rounds:20, priceMul:1.1 },
+ '556x45':{ name:'5.56×45mm NATO',       family:'rifle',  tiers:[0,1,2,3,4], rounds:30, priceMul:1.0, tierNames:{2:'M855',3:'M995'} },
+ '545x39':{ name:'5.45×39mm',            family:'rifle',  tiers:[0,1,2,3], rounds:30, priceMul:0.95 },
+ '58x42': { name:'5.8×42mm',             family:'rifle',  tiers:[0,1,2,3], rounds:30, priceMul:0.95 },
+ '762x51':{ name:'7.62×51mm NATO',       family:'rifle',  tiers:[1,2,3,4], rounds:20, priceMul:1.2, weightMul:1.05 },
+ '338lm': { name:'.338 Lapua Magnum',    family:'rifle',  tiers:[1,2,3], rounds:10, priceMul:2.0, weightMul:1.4 },
+ '30carb':{ name:'.30 卡宾枪弹',         family:'rifle',  tiers:[1,2], rounds:30, priceMul:0.8 },
+ '762x25':{ name:'7.62×25mm 托卡列夫',   family:'pistol', tiers:[1,2,3], rounds:30, priceMul:0.75 },
+ '763x25':{ name:'7.63×25mm 毛瑟',       family:'pistol', tiers:[1,2], rounds:30, priceMul:0.8 },
+ '9x19':  { name:'9×19mm 帕拉贝鲁姆',    family:'pistol', tiers:[0,1,2,3], rounds:30, priceMul:0.7 },
+ '45acp': { name:'.45 ACP',              family:'pistol', tiers:[0,1,2,3], rounds:25, priceMul:0.85 },
+ '50ae':  { name:'.50 AE',               family:'pistol', tiers:[1,2,3], rounds:20, priceMul:1.2, weightMul:1.2 },
+ '8x22':  { name:'8×22mm 南部',          family:'pistol', tiers:[1,2], rounds:24, priceMul:0.65 },
+ 'mortar':{ name:'60mm 迫击炮弹',        family:'heavy',  tiers:[1], rounds:4, priceMul:1.6, weightMul:3.0 }
+};
+const WPN_CALIBER={
+ garand:'30-06', springfield:'30-06', m1903:'30-06', bar:'30-06',
+ kar98:'792x57', kar98zf:'792x57', g33:'792x57', zhongzheng:'792x57', zhongzhengs:'792x57',
+ zb26:'792x57', hanyang:'792x57', laotao:'792x57',
+ stg44:'792x33',
+ arisaka:'65x50', type97s:'65x50', type38c:'65x50', type96:'65x50', type11:'65x50',
+ type100:'8x22', nambu:'8x22',
+ mosin:'762x54r', mosinpu:'762x54r', m38carb:'762x54r', finmosin:'762x54r', finmosins:'762x54r', dp28:'762x54r', svd:'762x54r',
+ ppsh:'762x25', tt33:'762x25',
+ c96:'763x25', c96auto:'763x25',
+ mp40:'9x19', p38:'9x19', l35:'9x19', mp18:'9x19', mp5:'9x19', pp19:'9x19', p320:'9x19', g17:'9x19', glock18:'9x19', pyat:'9x19', suomi:'9x19',
+ thompson:'45acp', m1911:'45acp',
+ deagle:'50ae', m1carb:'30carb',
+ m4:'556x45', g36c:'556x45', hk416:'556x45',
+ ak74m:'545x39', ak12:'545x39', aks74u:'545x39',
+ qbz95:'58x42', qbz191:'58x42',
+ m24:'762x51', g28:'762x51', awm:'338lm',
+ mortar:'mortar'
+};
+const AMMO_TIER_SUFFIX=['rip','std','pen','ap','apx'];
+const AMMO_TIER_SHORT=['RIP','普通','钢芯','钨芯','AP'];
+function ammoCalKey(cal,tier){ return 'ammo_'+cal+'_'+(AMMO_TIER_SUFFIX[tier]||'std'); }
 function ammoCaliberOf(key){
  const d=WPN_DEFS[key];
- if(!d) return 'rifle';
- if(d.mortar||d.rocket||d.atRifle) return 'heavy';
- // M1 卡宾枪复用了冲锋枪音效，但使用步枪弹。
- if(d.pistol||(d.snd==='smg'&&key!=='m1carb')) return 'pistol';
- return 'rifle';
+ if(!d) return '556x45';
+ if(d.mortar||d.rocket||d.atRifle) return 'mortar';
+ return WPN_CALIBER[key]||(d.pistol||d.snd==='pistol'?'9x19':'556x45');
 }
+function ammoFamilyOf(key){
+ const m=AMMO_CAL_META[ammoCaliberOf(key)];
+ return m?m.family:(WPN_DEFS[key]&&WPN_DEFS[key].pistol?'pistol':'rifle');
+}
+function ammoKeyOfCaliber(cal){
+ const m=AMMO_CAL_META[cal];
+ const tiers=m?m.tiers:[1];
+ const t=tiers.indexOf(1)>=0?1:tiers[0];
+ return ammoCalKey(cal,t);
+}
+function ammoNearestTier(cal,tier){
+ const m=AMMO_CAL_META[cal]; if(!m) return 1;
+ let best=null;
+ for(const t of m.tiers){ if(t<=tier) best=t; }
+ return best==null?m.tiers[0]:best;
+}
+function ammoLegacyToCal(oldKey,cal){
+ const suffix=String(oldKey||'').replace(/^ammo_(pistol_|heavy_)?/,'');
+ const tier=({rip:0,std:1,m855:2,pen:2,enh:2,m995:3,apx:4,ap:4})[suffix];
+ if(tier==null) return ammoKeyOfCaliber(cal);
+ return ammoCalKey(cal,ammoNearestTier(cal,tier));
+}
+
 const ARSENAL_ERA={
  garand:'ww2', thompson:'ww2', bar:'ww2', springfield:'ww2', m1911:'ww2', kar98:'ww2', kar98zf:'ww2',
  mp40:'ww2', stg44:'ww2', p38:'ww2', m1903:'ww2',
@@ -133,20 +198,20 @@ const CLASSES=[
 const CLS_POOL=[0,0,0,0,1,1,2,2,2,3,3,3,4,4];
 // 高光落在模型的切面上。木、涂层、裸钢与软胶都使用纯色材质。
 const vmMats = {
-wood: new THREE.MeshPhongMaterial({color:0x805638,specular:0x31261d,shininess:18}),
-woodD: new THREE.MeshPhongMaterial({color:0x5e3c2c,specular:0x30241c,shininess:20}),
-gun: new THREE.MeshPhongMaterial({color:0x364047,specular:0x273037,shininess:35}),
-gunL: new THREE.MeshPhongMaterial({color:0x505b63,specular:0x343d42,shininess:38}),
-park: new THREE.MeshPhongMaterial({color:0x4d5552,specular:0x29302e,shininess:22}),
-polymer: new THREE.MeshLambertMaterial({color:0x353d3c}),
-rubber: new THREE.MeshLambertMaterial({color:0x242a29}),
-fieldTan: new THREE.MeshLambertMaterial({color:0x7c725a}),
-bakelite: new THREE.MeshPhongMaterial({color:0x704932,specular:0x47382d,shininess:28}),
-brass: new THREE.MeshPhongMaterial({color:0xb89440,specular:0x7d704b,shininess:52}),
-sleeve0: new THREE.MeshLambertMaterial({color:0x4d5240}),
-sleeve1: new THREE.MeshLambertMaterial({color:0x4a4d52}),
-skin: new THREE.MeshLambertMaterial({color:0xc09878}),
-nade: new THREE.MeshLambertMaterial({color:0x3a4232}),
+wood: new THREE.MeshStandardMaterial({color:0x805638,roughness:0.66,metalness:0.0}),
+woodD: new THREE.MeshStandardMaterial({color:0x5e3c2c,roughness:0.7,metalness:0.0}),
+gun: new THREE.MeshStandardMaterial({color:0x364047,roughness:0.42,metalness:0.62}),
+gunL: new THREE.MeshStandardMaterial({color:0x505b63,roughness:0.38,metalness:0.68}),
+park: new THREE.MeshStandardMaterial({color:0x4d5552,roughness:0.48,metalness:0.55}),
+polymer: new THREE.MeshStandardMaterial({color:0x353d3c,roughness:0.66,metalness:0.08}),
+rubber: new THREE.MeshStandardMaterial({color:0x242a29,roughness:0.9,metalness:0.0}),
+fieldTan: new THREE.MeshStandardMaterial({color:0x7c725a,roughness:0.78,metalness:0.0}),
+bakelite: new THREE.MeshStandardMaterial({color:0x704932,roughness:0.56,metalness:0.1}),
+brass: new THREE.MeshStandardMaterial({color:0xb89440,roughness:0.34,metalness:0.8}),
+sleeve0: new THREE.MeshStandardMaterial({color:0x4d5240,roughness:0.92,metalness:0.0}),
+sleeve1: new THREE.MeshStandardMaterial({color:0x4a4d52,roughness:0.92,metalness:0.0}),
+skin: new THREE.MeshStandardMaterial({color:0xc09878,roughness:0.85,metalness:0.0}),
+nade: new THREE.MeshStandardMaterial({color:0x3a4232,roughness:0.64,metalness:0.3}),
 };
 vmMats.sleeve0.color.set(TEAM_FACTION[0].sleeve);
 vmMats.sleeve1.color.set(TEAM_FACTION[1].sleeve);

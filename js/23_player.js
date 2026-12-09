@@ -4,6 +4,10 @@ const NADE_CHARGE_TIME=0.9;
 const player = {
 isPlayer:true, name:'你', team:0, cls:0,
 pos:V3(-118,1,0), vel:V3(), yaw:HPI, pitch:0,
+// 镜头惯性(2026-12-05): yaw/pitch 是"真实瞄准角", viewYaw/viewPitch 是相机实际朝向。
+// 相机以指数阻尼追随瞄准角, 转身/甩枪有重量感; 开火方向仍取 camForward()(即相机方向),
+// 所以准星中心看到的永远是子弹实际落点方向, 不会因为惯性产生错位。
+viewYaw:HPI, viewPitch:0, viewInit:false,
 hp:100, alive:false, deployed:false, crouch:false, onGround:true,
 limbs:{head:100,arms:100,torso:100,legs:100},
 stamina:1, sprinting:false, ads:false, holdBreath:false,
@@ -134,6 +138,8 @@ AudioSys.metalSlide(0.2,0.08,600,300);
 finishReload(){
 const w=this.curW;
 if(!w) return;
+// 弹匣系统: 换弹结束时插入的是备用弹匣里的子弹 (见 69_mags)
+if(typeof MAGS!=='undefined'&&MAGS.usesMag(w)){ MAGS.finishReload(); return; }
 const need=w.def.mag-w.mag;
 const take=Math.min(need,w.reserve);
 w.mag+=take; w.reserve-=take;

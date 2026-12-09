@@ -6,10 +6,42 @@ key:null, state:'idle', stateT:0, stateDur:0,
 recoilP:0, recoilV:0, kickZ:0, kickV:0,
 swayX:0, swayY:0, bobT:0, lastStepSide:1,
 adsBlend:0, sprintBlend:0, crouchO:0,
+obstructionBlend:0, obstructionTarget:0, obstructionPitch:0, obstructionCheck:0,
 ads:{ pos:V3(0,-0.077,-0.3), rot:V3(0,0,0) },
 muzzleFlash:null, muzzleLight:null,
 };
 vmScene.add(VM.root); VM.root.add(VM.sway); VM.sway.add(VM.inner);
+const VM_OBSTRUCTION_DIR=new THREE.Vector3();
+let vmObstructionErrorLogged=false;
+function updateWeaponObstruction(dt,p){
+  try{
+    const parts=VM.gunParts;
+    const blockedState=['melee','nade','build','grab','bandage'].includes(VM.state);
+    const eligible=!!(p&&p.alive&&p.deployed&&!p.onVehicle&&!p.onMG&&!p.onAT&&!p.onAA&&!p.onMortar&&parts&&parts.gun&&parts.gun.visible&&!blockedState);
+    if(eligible){
+      VM.obstructionCheck-=dt;
+      if(VM.obstructionCheck<=0){
+        VM.obstructionCheck=0.055;
+        const muzzleZ=parts.muzzle&&Number.isFinite(parts.muzzle.z)?Math.abs(parts.muzzle.z):0.62;
+        const reach=clamp(0.42+muzzleZ,0.68,1.65);
+        camera.getWorldDirection(VM_OBSTRUCTION_DIR);
+        const hit=raycastWorld(camera.position,VM_OBSTRUCTION_DIR,reach+0.08);
+        VM.obstructionTarget=hit?clamp((reach+0.08-hit.dist)/0.34,0,1):0;
+      }
+    }else{
+      VM.obstructionCheck=0;
+      VM.obstructionTarget=0;
+    }
+    const rate=VM.obstructionTarget>VM.obstructionBlend?18:8;
+    VM.obstructionBlend=dampF(VM.obstructionBlend,VM.obstructionTarget,rate,dt);
+    VM.obstructionPitch=clamp(p&&Number.isFinite(p.pitch)?p.pitch:0,-0.95,0.95)*VM.obstructionBlend*0.62;
+  }catch(e){
+    VM.obstructionTarget=0;
+    VM.obstructionBlend=dampF(VM.obstructionBlend,0,8,dt);
+    VM.obstructionPitch=0;
+    if(!vmObstructionErrorLogged){vmObstructionErrorLogged=true;console.error('Weapon obstruction update failed',e);}
+  }
+}
 {
 const mat=new THREE.SpriteMaterial({map:PT.flash,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
 VM.muzzleFlash=new THREE.Sprite(mat); VM.muzzleFlash.scale.setScalar(0.16);
@@ -224,6 +256,11 @@ function pulse(t,a,b,c){ return t<b? ss(t,a,b) : 1-ss(t,b,c); }
 let vmSndFlags={};
 function vmPlayOnce(id,fn){ if(!vmSndFlags[id]){ vmSndFlags[id]=true; fn(); } }
 function updateViewModel(dt,player){
+const vmReferenceHemi=Math.max(0.01,THEME.hemi[2]*WFX.hemi);
+const vmAmbientHemi=(NIGHT?NIGHT_HEMI[2]:THEME.hemi[2]*MAP_DIM)*WFX.hemi;
+const vmLightScale=clamp(Math.min(hemi.intensity,vmAmbientHemi)/vmReferenceHemi,0.06,1);
+vmHemiLight.intensity=0.9*vmLightScale;
+vmDirectionalLight.intensity=1.6*vmLightScale;
 const d=WPN_DEFS[VM.key]||{};
 const w=player.curW;
 VM.stateT+=dt;
@@ -235,6 +272,7 @@ const adsK = d.adsTime>0 ? clamp(4.6/d.adsTime, 2, 26) : 14;
 VM.adsBlend=dampF(VM.adsBlend,adsTgt,adsK,dt);
 const sprTgt=(player.sprinting&&VM.state==='idle')?1:0;
 VM.sprintBlend=dampF(VM.sprintBlend,sprTgt,8,dt);
+updateWeaponObstruction(dt,player);
 // ===== 高低姿态持枪混合 =====
 // 低位持枪: 枪身下沉 + 枪口下压(rotation.x 增大) + 向左下收拢, 呈"警戒行军"姿态。
 // ADS / 架枪 / 趴下 时强制回高位(否则瞄具无法对齐眼睛)。
@@ -264,6 +302,12 @@ if(typeof SCOPE!=='undefined'&&SCOPE&&SCOPE.sightScale&&SCOPE.isLensOptic(VM.key
 // 直接约束目标深度(而不是事后钳制 root.z)才不会在过渡中产生跳变。
 // 光学镜(d.scoped)不参与; 放大瞄具由上面的目镜定位接管, 也不参与。
 if(lensMag<=1.001&&!d.scoped&&VM.adsZLimit!=null&&adsPosZ>VM.adsZLimit) adsPosZ=VM.adsZLimit;
+// 归零 (71_zero): 机瞄/机瞄类瞄具靠"整枪贴腮高度"体现 Y 轴归零;
+// 倍率镜与红点/全息的分划由 63/70 在镜片内部下移, 枪身不跟着动。
+if(lensMag<=1.001&&typeof ZERO!=='undefined'&&ZERO.supported&&ZERO.supported(player.curW)&&
+   (typeof SCOPE==='undefined'||!SCOPE.modeOf||SCOPE.modeOf(VM.key)===0)){
+  adsY+=ZERO.ironOffset(player.curW,adsPosZ);
+}
 // 放大瞄具过渡: 位置先就位(e^0.65)、倍率后跟上(e^1.5), 避免中途把放大的机匣顶到镜头里
 const _adsP=(lensMag>1.001)?Math.pow(VM.adsBlend,0.65):VM.adsBlend;
 const px=lerp(hip.pos.x,adsX,_adsP);
@@ -319,6 +363,35 @@ VM.sway.position.y=VM.swayY*swAmt*0.8;
 VM.sway.rotation.y=-VM.swayX*0.0012*bb*handSway;
 VM.sway.rotation.z=-VM.swayX*0.0006*(1-VM.adsBlend*0.6)*(1-bb*0.8)*handSway;
 VM.sway.rotation.x=VM.swayY*0.0007*(1-VM.adsBlend*0.6)*(1-bb*0.5)*handSway;
+// ===== 武器晃动 (2026-12-05) =====
+// ① 呼吸/疲劳漂移: 慢频呼吸主导 + 少量高频手抖; 屏息/架枪/趴下明显压低, 体力越低越明显。
+// ② 视线滞后: 甩枪时枪口晚于视线到位(aimLag = swayX/Y 再滞后一层), 有惯性但很快收敛。
+// ③ 移动惯性: 横向速度让枪身侧倾, 纵向速度让枪口轻抬头/下沉。
+// ④ 开镜过渡微颤: adsBlend 的变化速率在抬枪/收枪瞬间给一点抖动, 让动作不僵硬。
+// 全部作用在 VM.sway 组上, 并随 adsBlend 衰减 —— 开镜稳态时几乎归零, 不破坏瞄具归零。
+const swayQ=(1-VM.adsBlend*0.86)*(1-bb*0.7)*(1-(VM.proneBlend||0)*0.55)*handSway;
+const fatigue=0.68+0.32*(1-clamp((player&&player.stamina!=null)?player.stamina:1,0,1));
+const idleA=breathMul*swayQ*fatigue;
+VM.sway.position.x+=Math.sin(brT*0.36)*0.0050*idleA;
+VM.sway.position.y+=(Math.sin(brT*0.36+1.1)*0.0034+Math.sin(brT*2.1+2.3)*0.0013)*idleA;
+VM.sway.rotation.z+=Math.cos(brT*0.29+2.1)*0.0032*idleA;
+VM.sway.rotation.x+=Math.sin(brT*0.36+0.7)*0.0025*idleA;
+VM.aimLagX=dampF(VM.aimLagX||0,VM.swayX,4.5,dt);
+VM.aimLagY=dampF(VM.aimLagY||0,VM.swayY,4.5,dt);
+const lagA=(1-VM.adsBlend*0.8)*(1-bb*0.75)*handSway;
+VM.sway.rotation.y-=VM.aimLagX*0.00085*lagA;
+VM.sway.rotation.x+=VM.aimLagY*0.00070*lagA;
+VM.sway.position.y+=VM.aimLagY*0.00016*lagA;
+const latV=player.vel.x*Math.cos(player.yaw)-player.vel.z*Math.sin(player.yaw);
+const moveA=(1-VM.adsBlend*0.72)*(player.onGround?1:0.35)*handSway;
+VM.sway.rotation.z+=clamp(-latV*0.011,-0.028,0.028)*moveA;
+VM.sway.position.x+=clamp(latV*0.0032,-0.018,0.018)*moveA;
+VM.sway.rotation.x+=clamp(-player.vel.y*0.0018,-0.02,0.02)*moveA;
+const adsVel=(VM.adsBlend-(VM._adsPrevBlend||0))/Math.max(dt,1e-4);
+VM._adsPrevBlend=VM.adsBlend;
+const raiseA=clamp(adsVel,-8,8)*(1-bb*0.5)*handSway;
+VM.sway.rotation.x+=raiseA*0.0016;
+VM.sway.rotation.z+=raiseA*0.0011;
 oy-=player.landDip*0.05; rx+=player.landDip*0.12;
 VM.recoilV+=(-VM.recoilP*260-VM.recoilV*18)*dt;
 VM.recoilP+=VM.recoilV*dt;
@@ -574,8 +647,8 @@ if(k>0.88) vmPlayOnce('b4',()=>AudioSys.click(1300,0.22,0.03));
     // 瞄具落到屏幕中心之上, 于是"准星看起来偏低"(实测偏差 10~11px @1366x768)。
     // 现在乘 (1-adsBlend): 腰射时保留抬枪手感, 开镜时机瞄严格对齐准星。
     const VM_RAISE_Y=0.015*(1-VM.adsBlend);
-    VM.root.position.set(px+ox,py+oy+VM_RAISE_Y,pz+oz);
-VM.root.rotation.set(rx,ry,rz);
+    VM.root.position.set(px+ox,py+oy+VM_RAISE_Y,pz+oz+VM.obstructionBlend*0.12);
+VM.root.rotation.set(rx+VM.obstructionPitch,ry,rz);
 // 放大瞄具: 整把枪(含手臂)与遮罩同倍率放大; 腰射/非放大瞄具保持 1
 {
   const _scl=lerp(1,lensMag,(lensMag>1.001)?Math.pow(VM.adsBlend,1.5):VM.adsBlend);
@@ -598,8 +671,14 @@ const _baseFov=(SETTINGS&&SETTINGS.fov)||74;
 const _lens=(typeof SCOPE!=='undefined'&&SCOPE&&typeof SCOPE.keepWide==='function')
   ? SCOPE.keepWide(VM.key,VM.adsBlend) : false;
 const _adsFovTgt=(typeof adsFovOf==='function')?adsFovOf(VM.key):((d.adsFov||60)*(_baseFov/BASE_FOV_74));
-const tgtFov=_lens?_baseFov:lerp(_baseFov, _adsFovTgt, VM.adsBlend)+(player.sprinting?4*VM.sprintBlend:0);
-camera.fov=dampF(camera.fov,tgtFov,16,dt);
+// ===== 开镜 FOV 骤变 (2026-12-05) =====
+// 枪身姿态仍按 adsBlend 平滑过渡; FOV 单独用更陡的曲线(前 ~80ms 吸到位) + 更紧的阻尼,
+// 让开镜那一下是"视野啪一下收进来", 而不是慢慢变焦。收镜同样快速放出。
+// 有放大镜片的武器主相机保持腰射视野(放大交给 63_scope), 不参与骤变。
+const fovB=_lens?1:1-Math.pow(1-clamp(VM.adsBlend,0,1),4.0);   // 先快后慢, 比枪身姿态更快到位
+let tgtFov=_lens?_baseFov:lerp(_baseFov,_adsFovTgt,fovB);
+if(player.sprinting) tgtFov+=4*VM.sprintBlend;
+camera.fov=dampF(camera.fov,tgtFov,50,dt);   // 时间常数 ~20ms, 开镜 0.1s 内基本完成骤变
 camera.updateProjectionMatrix();
 }
 function vmFireKick(){

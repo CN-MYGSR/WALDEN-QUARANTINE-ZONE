@@ -61,14 +61,33 @@ function soldierAtlas(F){
   }
  });
 }
+// One shared cloth-weave bump keeps uniforms from reading as flat plastic at
+// close range; the atlas still controls the eight colour/equipment swatches.
+const SOLDIER_WEAVE=(function(){
+ const c=document.createElement('canvas'); c.width=128; c.height=128;
+ const g=c.getContext('2d');
+ g.fillStyle='#808080'; g.fillRect(0,0,128,128);
+ for(let y=0;y<128;y+=3){
+  g.fillStyle=y%6?'#8d8d8d':'#747474'; g.fillRect(0,y,128,1);
+  for(let x=(y/3)%2?0:2;x<128;x+=4){ g.fillStyle='rgba(110,110,110,.35)'; g.fillRect(x,y,1,2); }
+ }
+ const t=new THREE.CanvasTexture(c);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(8,4);
+ t.colorSpace=THREE.NoColorSpace;
+ return t;
+})();
 const uniformMats=TEAM_FACTION.map(F=>{
- const map=soldierAtlas(F), cloth=color=>new THREE.MeshLambertMaterial({color,map});
+ const map=soldierAtlas(F), cloth=color=>new THREE.MeshStandardMaterial({
+   color,map,roughness:.9,metalness:0,bumpMap:SOLDIER_WEAVE,bumpScale:.012
+ });
  const black=F===FACTIONS.usec, sand=F===FACTIONS.pmc;
  return {
-  coat:cloth(F.coat),pants:cloth(F.pants),helm:new THREE.MeshLambertMaterial({color:F.helm}),
+  coat:cloth(F.coat),pants:cloth(F.pants),
+  helm:new THREE.MeshStandardMaterial({color:F.helm,roughness:.44,metalness:.35}),
   cover:cloth(black?0x343c40:sand?0x797158:0x606756),wrap:cloth(black?0x343b3c:sand?0x6c6657:0x596152),
-  skin:new THREE.MeshLambertMaterial({color:F.skin}), boot:cloth(black?0x33383a:0x49453a),
-  equipment:new THREE.MeshLambertMaterial({map,vertexColors:true}),
+  skin:new THREE.MeshStandardMaterial({color:F.skin,roughness:.76,metalness:0}),
+  boot:cloth(black?0x33383a:0x49453a),
+  equipment:new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:.94,metalness:.02,bumpMap:SOLDIER_WEAVE,bumpScale:.01}),
   carrier:black?0x455057:sand?0xa18b64:0x717b61, web:black?0x323a3e:sand?0x756445:0x4b5544
  };
 });
@@ -128,7 +147,7 @@ function soldierPanels(material,parts){
  }
  return new THREE.Mesh(g,material);
 }
-const soldierGunFinish=new THREE.MeshLambertMaterial({vertexColors:true});
+const soldierGunFinish=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.58,metalness:.35});
 // 人物手中的枪只保留大的色块和轮廓。每个部件只取三个截面，整枪一次绘制。
 function soldierGunShell(pieces){
   const positions=[],colors=[];
@@ -306,7 +325,7 @@ const _ar=(armorKey&&_AD[armorKey])?_AD[armorKey]:null;
 const _cr=(chestKey&&_CD[chestKey])?_CD[chestKey]:null;
 const _bodyCol=(armorKey===undefined)?U.coat.color
   :(_cr?(_cr.hex!=null?_cr.hex:_RY):(_ar?(_ar.color!=null?_ar.color:_RY):_RY));
-const _bodyMat=armorKey===undefined?U.coat:new THREE.MeshLambertMaterial({color:_bodyCol});
+const _bodyMat=armorKey===undefined?U.coat:new THREE.MeshStandardMaterial({color:_bodyCol,roughness:.9,metalness:0,bumpMap:SOLDIER_WEAVE,bumpScale:.012});
 if(_bodyMat!==U.coat)_bodyMat.userData.perSoldier=true;
 soldierProfile(torsoG,_bodyMat,[
  [-.025,.165,.104],[.08,.188,.115],[.27,.18,.125],[.47,.222,.139],
@@ -344,6 +363,19 @@ if(_ar){
 }
 // Under a few screen pixels the pouch and strap relief is cheaper as baked cloth.
 soldierDetail(torsoG,soldierPanels(U.equipment,kit.concat(trim)),soldierPanels(U.equipment,kit));
+// Low-poly gear silhouette: mag pouches, shoulder straps, radio/antenna.
+const extraRig=[
+ [.078,.105,.052,-.105,.318,.162,web,3],
+ [.078,.105,.052,0,.318,.162,web,3],
+ [.078,.105,.052,.105,.318,.162,web,3],
+ [.032,.29,.018,-.132,.355,.175,web,1],
+ [.032,.29,.018,.132,.355,.175,web,1]
+];
+if(modern){
+ extraRig.push([.085,.125,.05,.195,.315,-.165,0x3c4348,6],[.006,.34,.006,.205,.525,-.165,0x2d3236,1]);
+}
+torsoG.add(soldierPanels(U.equipment,extraRig));
+if(modern) cyl(U.helm,0.0035,0.0035,0.34, .205,.54,-.165, torsoG, 0);
 const headG=new THREE.Group(); headG.position.set(0,0.62,0); torsoG.add(headG);
 soldierProfile(headG,U.skin,[[-.065,.059,.061],[-.006,.061,.065],[.021,.07,.083,.006],
  [.077,.095,.102],[.149,.104,.102],[.218,.09,.092]]);
@@ -399,6 +431,13 @@ const fittings=soldierPanels(U.equipment,[
  [.014,.115,.024,-.082,.074,.049,web,1,-.40],[.014,.115,.024,.082,.074,.049,web,1,.40]
 ]);
 hAdd(soldierDetail(headG,fittings,new THREE.Group()));
+// Helmet rail + NVG mount: small low-poly boxes on the front crown.
+hAdd(soldierDetail(headG,soldierPanels(U.equipment,[
+ [.068,.038,.028,0,.205,.150,0x30363a,6],
+ [.09,.028,.024,0,.232,.143,0x30363a,6],
+ [.022,.06,.018,-.082,.165,.145,web,1,-.32],
+ [.022,.06,.018,.082,.165,.145,web,1,.32]
+]),new THREE.Group(),26));
 } else {
 // 八路军帽: 布帽+短帽檐(朝前)+红星
 headG.add(hAdd(bx(U.helm,0.21,0.09,0.21, 0,0.19,0)));
@@ -408,6 +447,10 @@ headG.add(hAdd(bx(new THREE.MeshLambertMaterial({color:0xc03028}),0.024,0.024,0.
 const mkArm=(side)=>{
 const sh=new THREE.Group(); sh.position.set(side*0.28,0.5,0); torsoG.add(sh);
 soldierProfile(sh,U.coat,[[-.32,.061,.063],[-.22,.074,.079],[-.063,.089,.09],[.025,.063,.072]],modern?7:0);
+if(modern){
+ const pad=soldierPanels(U.equipment,[[.145,.082,.155,side*.012,-.018,0,shell,3]]);
+ soldierDetail(sh,pad,new THREE.Group(),20);
+}
 const el=new THREE.Group(); el.position.y=-0.32; sh.add(el);
 soldierProfile(el,U.coat,[[-.276,.052,.049],[-.21,.055,.061],[-.071,.067,.075],[.008,.06,.065]]);
 const hand=new THREE.Group(); hand.position.y=-0.3; el.add(hand);
@@ -416,6 +459,13 @@ sh.userData.swing=0;
 return {sh,el,hand};
 };
 const armL=mkArm(-1), armR=mkArm(1);
+// Player gets a high-vis ranger band; NPCs get deterministic unit flashes.
+if(!name){
+ armL.sh.add(soldierPanels(U.equipment,[[.152,.036,.162,0,-.035,.004,0xc8a03c,7]]));
+}else{
+ let hash=0; for(let i=0;i<name.length;i++) hash=(hash*31+name.charCodeAt(i))>>>0;
+ if(hash%3===0) armR.sh.add(soldierPanels(U.equipment,[[.09,.07,.02,.035,.0,.078,0x8a8f80,7]]));
+}
 const mkLeg=(side)=>{
 const hip=new THREE.Group(); hip.position.set(side*0.12,0,0); pelvis.add(hip);
 soldierProfile(hip,U.pants,[[-.46,.066,.081,.004],[-.34,.08,.094],[-.13,.101,.111],[.026,.092,.10]]);

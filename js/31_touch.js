@@ -137,6 +137,11 @@ const quests=$('questHud');
 if(quests) (open?$('tTools'):$('mapObjectives')).appendChild(quests);
 }
 function pressAct(act,claim){
+// 手臂全黑 (75_bodyrules): 武器动作/姿势动作全部拦截
+if(typeof BODYRULES!=='undefined'&&BODYRULES.handsLocked()&&
+   ['fire','ads','jump','crouch','reload','swap','melee','nade','heal','eat','medwheel','brace','carry','interact','leanl','leanr'].indexOf(act)>=0){
+  BODYRULES.warnLocked('手臂全黑 · 无法操作武器/改变姿势'); return;
+}
 switch(act){
 case 'tools': setTools(!ui.classList.contains('toolsOpen')); break;
 case 'shop': if(typeof ammoShopOpen==='function') ammoShopOpen(); break;
@@ -163,7 +168,15 @@ claim.longT=setTimeout(()=>{ claim.longT=null; if(player.alive) InputActions.tog
 break;
 case 'reload':
 if(player.alive){
-  if(emptyMagAction(player.curW)==='buy') ammoShopOpen();
+  const act=emptyMagAction(player.curW);
+  if(act==='buy') ammoShopOpen();
+  // 没匣/空匣: 直接开背包去装填 (弹匣必须在背包GUI里装, 见 69_mags)
+  else if(act==='nomag'||act==='reload-empty'){ if(typeof toggleBagPanel==='function') toggleBagPanel(); }
+  else if(!claim.waitTap&&typeof ammoCheckTouchDown==='function'){
+    // 按住 = 查弹(松手不换弹), 点按 = 换弹; 由 releaseAct 收尾 (见 67_ammocheck)
+    claim.reloadHold=ammoCheckTouchDown();
+    if(!claim.reloadHold) tryReload();
+  }
   else tryReload();
 }
 break;
@@ -196,6 +209,12 @@ case 'carry': if(player.alive&&typeof setCarryStance==='function') setCarryStanc
 case 'bag': if(player.alive&&typeof toggleBagPanel==='function') toggleBagPanel(); break;
 case 'bagdrop': if(player.alive&&typeof bagDropSelected==='function') bagDropSelected(false); break;
 case 'interact': if(player.alive) tryInteract(); break;
+case 'zero':
+if(player.alive&&typeof ZERO!=='undefined') ZERO.cycle();
+break;
+case 'malf':
+if(player.alive&&typeof MALF!=='undefined') MALF.tryClear();
+break;
 case 'flash': if(player.alive&&typeof flashToggle==='function') flashToggle(); break;
 case 'leanl': if(player.alive){ keys.KeyQ=true; leanHoldL=true; } break;
 case 'leanr': if(player.alive){ keys.KeyE=true; leanHoldR=true; } break;
@@ -222,6 +241,14 @@ if(claim.bombKey) keys.KeyB=false;
 if(claim.closeSightOnTap&&!claim.zoomDragged&&!canceled&&weaponControlsActive()&&player.curW.key===claim.zoomKey) player.ads=false;
 break;
 case 'jump': keys.Space=false; break;
+case 'reload':
+// 长按查弹已消费这次点按; 否则(短按/取消之外)按点按习惯立刻换弹
+if(claim.reloadHold){
+  claim.reloadHold=false;
+  const checked=(typeof ammoCheckTouchUp==='function')&&ammoCheckTouchUp();
+  if(!checked&&!canceled&&player.alive) tryReload();
+}
+break;
 case 'crouch':
 if(claim.longT){ clearTimeout(claim.longT); claim.longT=null; if(player.alive) InputActions.toggleCrouch(); }
 break;
@@ -326,6 +353,7 @@ if(claim.nadeHold){ player.nadeCharging=false; player.nadeCharge=0; }
 if(claim.el) claim.el.classList.remove('press');
 }
 if(claims.size){ claims.clear(); resetMove(); releaseAllInputs(); leanHoldL=leanHoldR=false; }
+if(typeof ammoCheckCancel==='function') ammoCheckCancel();   // 触屏按住查弹中途被打断时收起浮层
 if(ui.classList.contains('toolsOpen')) setTools(false);
 };
 addEventListener('blur',clearTouchClaims);
@@ -364,17 +392,18 @@ show('tEat',onFoot&&!!(p.foodItems&&p.foodItems.length));
 // 药品轮盘: 身上有可用药品时才显示 (medWheelKeys 在 53_medwheel.js, 加载在本文件之后, 所以运行时判存在)
 const mwAvail=onFoot&&typeof medWheelKeys==='function'&&medWheelKeys().length>0;
 show('tMedWheel',mwAvail);
-const skillOn=onFoot&&(p.cls===2||p.cls===4);
+const tacticalSpec=typeof TACTICAL!=='undefined'?TACTICAL.spec():'assault';
+const skillOn=onFoot&&(p.cls===2||p.cls===4||tacticalSpec==='fpv'||tacticalSpec==='recon');
 show('tSkill',skillOn);
-if(skillOn) setLbl('tSkill',p.cls===2?'医疗箱':'建造');
+if(skillOn) setLbl('tSkill',tacticalSpec==='fpv'?'FPV':tacticalSpec==='recon'?'侦查':p.cls===2?'医疗箱':'建造');
 show('tBuildSel',onFoot&&p.cls===4);
 if(onFoot&&p.cls===4){ const bt=BUILD_MENU[p.buildSel||0]; setLbl('tBuildSel',bt==='mg'?'机枪':BUILD_NAMES[bt]); }
 show('tBrace',onFoot&&(p.canBrace||p.braced));
 setOn('tBrace',p.braced);
-// 夜视仪: 手上这把枪的战术配件槽装了 gear_nvg 才显示
+// 夜视仪: 本局携带头戴 NVG 即可使用，不依赖当前武器配件
 // 头部装备: 本局选面罩就显示"面罩", 选夜视就显示"夜视"
 const faceMode=!!(typeof RUN!=='undefined'&&RUN&&RUN.headGear==='face');
-const nvgOn=onFoot&&!!p.curW&&typeof getModChoice==='function'&&getModChoice(p.curW.key,'gear')==='gear_nvg';
+const nvgOn=onFoot&&!!(typeof RUN!=='undefined'&&RUN&&RUN.headGear==='nvg'&&RUN.nvgBrought);
 show('tNvg',faceMode||nvgOn);
 if(faceMode) setLbl('tNvg','面罩'); else setLbl('tNvg','夜视');
 const _tNvg=document.getElementById('tNvg');
@@ -382,6 +411,16 @@ if(_tNvg){ const _ico=_tNvg.querySelector('.tIco'); if(_ico) _ico.textContent=fa
 if(faceMode) setOn('tNvg',!!RUN.faceDown);
 else if(nvgOn&&typeof NVG!=='undefined') setOn('tNvg',!!NVG.active());
 if(typeof syncHeadgearUI==='function') syncHeadgearUI();
+// 归零 (71_zero): 开镜且武器支持时才出现, 放在工具抽屉里
+const zeroOn=onFoot&&!!p.ads&&typeof ZERO!=='undefined'&&ZERO.supported(p.curW);
+show('tZero',zeroOn);
+if(zeroOn) setLbl('tZero','归零 '+(ZERO.zeroOf(p.curW)||''));
+// 排障 (72_malf): 卡壳/排障中才出现
+const jamOn=onFoot&&typeof MALF!=='undefined'&&MALF.jammed(p.curW);
+const clearingOn=!!(player.clearing&&player.clearing.w===p.curW);
+show('tMalf',jamOn||clearingOn);
+if(jamOn) setLbl('tMalf','排障');
+if(clearingOn) setLbl('tMalf','排障中');
 show('tLeanL',onFoot);
 show('tLeanR',onFoot);
 setOn('tLeanL',!!keys.KeyQ);

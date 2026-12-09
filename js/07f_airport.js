@@ -23,43 +23,25 @@ const AP_EDGE=MAP_HALF-10;
 const AP_EXT_X=116;       // 撤离点 (与 01_data 的 CAMPAIGN.extract 一致)
 
 // ---------- 材质 ----------
-MAT.apConcrete=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#a8aba9'; g.fillRect(0,0,w,h);
-g.strokeStyle='#949896'; g.lineWidth=3;
-for(let i=0;i<=4;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,h); g.stroke();
-g.beginPath(); g.moveTo(0,i*64); g.lineTo(w,i*64); g.stroke(); }
-speckle(g,w,h,240,'#9ca09e','#b6bab8',1,4);
-for(let i=0;i<22;i++){
-g.fillStyle=`rgba(70,72,74,${rand(0.04,0.14).toFixed(2)})`;
-g.beginPath(); g.arc(rand(0,w),rand(0,h),rand(4,24),0,TAU); g.fill();
-}
-},4,4)});
-MAT.apAsphalt=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#3f4246'; g.fillRect(0,0,w,h);
-speckle(g,w,h,420,'#484c50','#35383c',1,3);
-// 沥青补丁: 跑道常年修补留下的深色条块
-for(let i=0;i<26;i++){
-g.fillStyle=`rgba(24,26,29,${rand(0.10,0.30).toFixed(2)})`;
-g.fillRect(rand(0,w),rand(0,h),rand(10,60),rand(4,18));
-}
-},6,6)});
-MAT.apMark=new THREE.MeshLambertMaterial({color:0xd8d8d2,emissive:0x2a2a26});
-MAT.apTaxi=new THREE.MeshLambertMaterial({color:0xc9a22a,emissive:0x2e2408});
-MAT.apSteel=new THREE.MeshLambertMaterial({color:0x767b80});
-MAT.apSteelDark=new THREE.MeshLambertMaterial({color:0x4e5357});
-MAT.apWall=new THREE.MeshLambertMaterial({color:0xc2bcae});
-MAT.apWallDark=new THREE.MeshLambertMaterial({color:0x8e8b82});
+MAT.apConcrete=pbrMat(TEX.concreteSet,{color:0xd2d4d1, roughness:0.96, normalScale:0.75});
+MAT.apAsphalt=pbrMat(TEX.asphaltSet,{color:0x7d8084, roughness:0.95, normalScale:0.85});
+MAT.apMark=new THREE.MeshStandardMaterial({color:0xd8d8d2,emissive:0x2a2a26, roughness:0.9});
+MAT.apTaxi=new THREE.MeshStandardMaterial({color:0xc9a22a,emissive:0x2e2408, roughness:0.9});
+MAT.apSteel=pbrMat(TEX.metalSet,{color:0x84898e, roughness:0.55, metalness:0.55});
+MAT.apSteelDark=pbrMat(TEX.metalSet,{color:0x5c6165, roughness:0.58, metalness:0.5});
+MAT.apWall=pbrMat(TEX.concreteSet,{color:0xd0cabc, roughness:0.9, normalScale:0.6});
+MAT.apWallDark=pbrMat(TEX.concreteSet,{color:0x99968d, roughness:0.92, normalScale:0.6});
 // 玻璃幕墙: 透明度提高一点 + 自发光调亮 —— 否则正面整面幕墙会糊成一块黑板,
 // 建筑轮廓完全看不出来 (2026-09-17 实景截图发现)。
-MAT.apGlass=new THREE.MeshLambertMaterial({color:0xc4d6de,emissive:0x2a363c,transparent:true,opacity:0.42,side:THREE.DoubleSide,depthWrite:false});
-MAT.apGlassLit=new THREE.MeshLambertMaterial({color:0xd0e0e6,emissive:0x4a5c66,transparent:true,opacity:0.52,side:THREE.DoubleSide,depthWrite:false});
-MAT.apLamp=new THREE.MeshLambertMaterial({color:0xffe8b8,emissive:0x8a6a20});
-MAT.apWarn=new THREE.MeshLambertMaterial({color:0xd9a12a});
-MAT.apRed=new THREE.MeshLambertMaterial({color:0xd85a44,emissive:0x4a1408});
-MAT.apGreen=new THREE.MeshLambertMaterial({color:0x9dffb4,emissive:0x1d7a38});
-MAT.apTank=new THREE.MeshLambertMaterial({color:0x8a9088});
-MAT.apHull=new THREE.MeshLambertMaterial({color:0xb8bcbe});
-MAT.apRoof=new THREE.MeshLambertMaterial({color:0x7e8388});
+MAT.apGlass=new THREE.MeshStandardMaterial({color:0xc4d6de,emissive:0x2a363c,transparent:true,opacity:0.42,side:THREE.DoubleSide,depthWrite:false,roughness:0.1,metalness:0.15});
+MAT.apGlassLit=new THREE.MeshStandardMaterial({color:0xd0e0e6,emissive:0x4a5c66,transparent:true,opacity:0.52,side:THREE.DoubleSide,depthWrite:false,roughness:0.1,metalness:0.15});
+MAT.apLamp=new THREE.MeshStandardMaterial({color:0xffe8b8,emissive:0x8a6a20, roughness:0.6});
+MAT.apWarn=new THREE.MeshStandardMaterial({color:0xd9a12a, roughness:0.82});
+MAT.apRed=new THREE.MeshStandardMaterial({color:0xd85a44,emissive:0x4a1408, roughness:0.7});
+MAT.apGreen=new THREE.MeshStandardMaterial({color:0x9dffb4,emissive:0x1d7a38, roughness:0.7});
+MAT.apTank=pbrMat(TEX.metalSet,{color:0x969c94, roughness:0.52, metalness:0.5});
+MAT.apHull=pbrMat(TEX.metalSet,{color:0xc2c6c8, roughness:0.5, metalness:0.55});
+MAT.apRoof=pbrMat(TEX.metalSet,{color:0x8a8f94, roughness:0.7, metalness:0.35});
 
 // =====================================================================
 // 1) 基础工具
