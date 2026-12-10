@@ -23,29 +23,49 @@ const RAID_POP_MS       = 1700;
 const AMMO_SHOP_ENABLED = true;
 // 生效的游戏模式; 默认 ['extract'](仅撤离模式), 可改为 ['extract','conquest'] 等
 const AMMO_SHOP_MODES   = ['extract'];
-// 弹种等级: 0 RIP / 1 普通 / 2 M855 / 3 M995 / 4 AP
+// 弹种等级: 0 RIP / 1 普通 / 2 钢芯 / 3 钨芯 / 4 AP
 // pen 0-4 决定穿透能力; armorMul 影响护甲耐久损耗, dmgMul 是肉体伤害倍率
 const AMMO_TIERS = [
- { id:'ammo_rip',  name:'RIP 弹',  short:'RIP',  tier:0, pen:0, dmgMul:1.35, armorMul:0.25, rounds:30, price:120, weight:0.40, icon:'🟥', desc:'0 级 · 几乎不穿甲，软组织伤害极高' },
- { id:'ammo_std',  name:'普通弹',   short:'普通', tier:1, pen:1, dmgMul:1.00, armorMul:1.00, rounds:30, price:180, weight:0.45, icon:'⬜', desc:'1 级 · 标准弹药' },
- { id:'ammo_m855', name:'M855 弹', short:'M855', tier:2, pen:2, dmgMul:1.05, armorMul:1.30, rounds:30, price:320, weight:0.50, icon:'🟦', desc:'2 级 · 钢芯穿甲，对 1–2 级护甲有效' },
- { id:'ammo_m995', name:'M995 弹', short:'M995', tier:3, pen:3, dmgMul:1.12, armorMul:1.70, rounds:30, price:520, weight:0.55, icon:'🟪', desc:'3 级 · 钨芯穿甲，对 3 级护甲有效' },
- { id:'ammo_ap',   name:'AP 弹',   short:'AP',   tier:4, pen:4, dmgMul:1.20, armorMul:2.20, rounds:20, price:780, weight:0.60, icon:'🟨', desc:'4 级 · 高硬度穿甲弹，专打重甲' }
+ { id:'rip',  tier:0, pen:0, dmgMul:1.35, armorMul:0.25, price:120, weight:0.40, icon:'🟥' },
+ { id:'std',  tier:1, pen:1, dmgMul:1.00, armorMul:1.00, price:180, weight:0.45, icon:'⬜' },
+ { id:'pen',  tier:2, pen:2, dmgMul:1.05, armorMul:1.30, price:320, weight:0.50, icon:'🟦' },
+ { id:'ap',   tier:3, pen:3, dmgMul:1.12, armorMul:1.70, price:520, weight:0.55, icon:'🟪' },
+ { id:'apx',  tier:4, pen:4, dmgMul:1.20, armorMul:2.20, price:780, weight:0.60, icon:'🟨' }
 ];
-// 旧存档的五个物品键继续代表同档步枪弹，手枪弹和支援弹使用独立物品键。
-const AMMO_CAL_NAME = { rifle:'步枪弹', pistol:'手枪弹', heavy:'支援弹' };
-const AMMO_KEYS_BY_CAL = { rifle:'ammo_std', pistol:'ammo_pistol_std', heavy:'ammo_heavy_std' };
+// 按口径生成弹药盒: 每种口径只卖自己能用的等级 (见 13_weapons_data 的 AMMO_CAL_META)
+const AMMO_CAL_NAME = {};
+const AMMO_KEYS_BY_CAL = {};
 const AMMO_PACK_DEFS = [];
-for(const cal of Object.keys(AMMO_CAL_NAME)){
- for(const t of AMMO_TIERS){
-  if(cal==='heavy'&&t.tier!==1) continue;
-  const id=cal==='rifle'?t.id:t.id.replace('ammo_', 'ammo_'+cal+'_');
-  const short=cal==='pistol'?['RIP','普通','强化','精制','AP'][t.tier]:t.short;
-  AMMO_PACK_DEFS.push({...t,id,cal,short,size:1,name:AMMO_CAL_NAME[cal]+' · '+short,
-    rounds:cal==='heavy'?4:t.rounds});
+for(const cal in AMMO_CAL_META){
+ const meta=AMMO_CAL_META[cal];
+ AMMO_CAL_NAME[cal]=meta.name;
+ AMMO_KEYS_BY_CAL[cal]=ammoCalKey(cal,meta.tiers.indexOf(1)>=0?1:meta.tiers[0]);
+ for(const tier of meta.tiers){
+  const t=AMMO_TIERS[tier]; if(!t) continue;
+  const short=(meta.tierNames&&meta.tierNames[tier])||AMMO_TIER_SHORT[tier];
+  const id=ammoCalKey(cal,tier);
+  AMMO_PACK_DEFS.push({...t,id,cal,tier,short,size:1,
+    name:meta.name+' · '+short,
+    desc:tier+' 级 · '+meta.name+' 专用弹 · '+(tier>=3?'高硬度穿甲':'标准战斗弹'),
+    rounds:meta.rounds,
+    price:Math.round(t.price*(meta.priceMul||1)),
+    weight:+(t.weight*(meta.weightMul||1)).toFixed(2),
+    family:meta.family});
  }
 }
 const AMMO_DEFS=Object.fromEntries(AMMO_PACK_DEFS.map(d=>[d.id,d]));
+// 旧存档/旧探针兼容键: 仍可读取和装填, 但不进商店/掉落表
+const AMMO_ALIAS_TARGETS={
+ ammo_rip:['556x45',0], ammo_std:['556x45',1], ammo_m855:['556x45',2], ammo_m995:['556x45',3], ammo_ap:['556x45',4],
+ ammo_pistol_rip:['9x19',0], ammo_pistol_std:['9x19',1], ammo_pistol_m855:['9x19',2],
+ ammo_pistol_m995:['9x19',3], ammo_pistol_ap:['9x19',4], ammo_pistol_enh:['9x19',2],
+ ammo_heavy_std:['mortar',1]
+};
+for(const alias in AMMO_ALIAS_TARGETS){
+ const [cal,tier]=AMMO_ALIAS_TARGETS[alias];
+ const base=AMMO_DEFS[ammoCalKey(cal,tier)];
+ if(base) AMMO_DEFS[alias]={...base,id:alias,legacy:true,name:'旧版 '+base.name};
+}
 
 // ==================== 极简事件总线(对局生命周期) ====================
 // 目的: 让"拾取/使用/购买"这些动作可以对 OnMatchStart / OnMatchEnd / OnPlayerDeath
@@ -181,7 +201,7 @@ addLootToBag = function(key, n){
  const before = bagCount(key);
  if(!_origAddLootToBag(key, n)) return false;
  const after = bagCount(key);
- const action=AMMO_DEFS[key]?(TOUCHUI?'点换弹装填':'按 '+keyLabelOf('reload')+' 装填'):'可在背包使用';
+ const action=AMMO_DEFS[key]?(TOUCHUI?'点换弹装填':'双击 '+keyLabelOf('reload')+' 装填'):'可在背包使用';
  const useTip=itemUsableInRaid(key)?' · '+action:'';
  raidOk(`获得 ${itemIconOf(key)} <b>${itemLabel(key)}</b> <b>×${n}</b> · 持有 <b>${after}</b>${before?`（原 ${before}）`:''}${useTip}`);
  emitRaidEvent('OnLootPickup', { key:key, n:n, total:after });
@@ -277,7 +297,12 @@ function ammoShopCanOpen(){
  return ammoShopActive() && !!p && p.alive && p.deployed
         && !(typeof matchOver!=='undefined' && matchOver);
 }
-function ammoKeyOfCaliber(cal){ return AMMO_KEYS_BY_CAL[cal]; }
+function ammoKeyOfCaliber(cal){
+ const k=AMMO_KEYS_BY_CAL[cal];
+ if(k) return k;
+ const m=AMMO_CAL_META[cal];
+ return ammoCalKey(cal,m?(m.tiers.indexOf(1)>=0?1:m.tiers[0]):1);
+}
 function currentAmmoWeapon(){
  const p = (typeof player!=='undefined') ? player : null;
  return (p && p.curW && p.curW.def) ? p.curW : null;
@@ -288,18 +313,9 @@ function ammoNameOf(key){
 function ammoQuote(pk, w){
  if(!w) return { ok:false, reason:'当前没有可装填的武器', give:0, price:pk.price, cur:0, cap:0 };
  const cal=ammoCaliberOf(w.key);
- if(pk.cal!==cal) return {ok:false,reason:w.def.name+' 使用'+AMMO_CAL_NAME[cal],give:0,price:pk.price};
- // 备弹/弹匣里已有别的弹种: 不允许混装, 先打空再换
- if(w.ammo && ((w.reserve||0)>0 || (w.mag||0)>0) && w.ammo!==pk.id)
-  return { ok:false, reason:`枪里/备弹是「${ammoNameOf(w.ammo)}」，先打空再换 ${pk.name}`,
-           give:0, price:pk.price, cur:w.reserve||0, cap:w.def.reserve||0 };
- const cap  = w.def.reserve || 0;
- const room = Math.max(0, cap - (w.reserve||0));
- if(room <= 0)
-  return { ok:false, reason:`「${w.def.name}」备弹已满 ${w.reserve}/${cap}`, give:0, price:0, cur:w.reserve||0, cap:cap };
- const give  = Math.min(pk.rounds, room);
- const price = Math.max(1, Math.round(pk.price * give / pk.rounds));
- return { ok:true, give:give, price:price, cur:w.reserve||0, cap:cap };
+ if(pk.cal!==cal) return {ok:false,reason:w.def.name+' 使用'+AMMO_CAL_NAME[cal],give:0,price:pk.price,cur:0,cap:0};
+ // 实体弹匣(69_mags): 买到的是一整盒, 拆成散装子弹后自己装匣, 不再受"备弹上限"限制
+ return { ok:true, give:pk.rounds, price:pk.price, cur:w.mag||0, cap:w.def.mag||0 };
 }
 // ---------- 扣费 + 发货 ----------
 // 模块: Shop · 调用入口: 弹药商店 [F]/[Enter]/[1-6]/点击购买 · 补给点 AMMO_CRATES 按 F
@@ -308,25 +324,27 @@ function buyAmmoPack(id){
  const pk = AMMO_DEFS[id];
  if(!pk) return false;
  const w = currentAmmoWeapon();
- const q = ammoQuote(pk, w);
- if(!q.ok){ raidWarn(q.reason); return false; }
+ if(!w){ raidWarn('当前没有可装填的武器'); return false; }
+ const cal=ammoCaliberOf(w.key);
+ if(pk.cal!==cal){ raidWarn(w.def.name+' 使用'+AMMO_CAL_NAME[cal]); return false; }
+ const price=pk.price;
  const wallet = (typeof META!=='undefined') ? (META.wallet||0) : 0;
- if(wallet < q.price){
-  raidWarn(`货币不足 · ${pk.icon} ${pk.name} 需 <b>¥${formatMoney(q.price)}</b>,`
-          +` 当前 <b>¥${formatMoney(wallet)}</b>, 还差 <b>¥${formatMoney(q.price-wallet)}</b>`);
-  emitRaidEvent('OnAmmoBuyFailed', { id:id, need:q.price, wallet:wallet });
-  return false;                       // 硬失败: 一分钱不扣, 一发子弹不发
+ if(wallet < price){
+  raidWarn(`货币不足 · ${pk.icon} ${pk.name} 一盒需 <b>¥${formatMoney(price)}</b>,`
+          +` 当前 <b>¥${formatMoney(wallet)}</b>, 还差 <b>¥${formatMoney(price-wallet)}</b>`);
+  emitRaidEvent('OnAmmoBuyFailed', { id:id, need:price, wallet:wallet });
+  return false;
  }
- META.wallet = wallet - q.price;      // 扣费
- w.reserve = Math.min(q.cap, (w.reserve||0) + q.give);  // 发货(不超过备弹上限)
- w.ammo = pk.id;
- RUN.ammoSpent  = (RUN.ammoSpent||0)  + q.price;       // 局内统计(RUN 不持久化)
- RUN.ammoRounds = (RUN.ammoRounds||0) + q.give;
+ META.wallet = wallet - price;
+ RUN.loot[id]=(RUN.loot[id]||0)+1;                 // 实体弹匣: 整盒进背包
+ if(typeof MAGS!=='undefined') MAGS.ensureRun();
+ RUN.ammoSpent  = (RUN.ammoSpent||0)  + price;
+ RUN.ammoRounds = (RUN.ammoRounds||0) + pk.rounds;
  if(typeof saveMeta==='function') saveMeta();
- raidOk(`买入 ${pk.icon} ${pk.name} (T${pk.tier}) · <b>+${q.give}</b> 发 · 支出 <b>¥${formatMoney(q.price)}</b>`
-       +` · 「${w.def.name}」备弹 <b>${w.reserve}/${q.cap}</b> · 余额 ¥${formatMoney(META.wallet)}`);
+ raidOk(`买入 ${pk.icon} ${pk.name} (T${pk.tier}) 一盒 · 已放进背包 · 拆盒后装填弹匣 · 余额 ¥${formatMoney(META.wallet)}`);
  if(typeof AudioSys!=='undefined' && AudioSys.metalSlide) AudioSys.metalSlide(0.3,0.15,500,900);
- emitRaidEvent('OnAmmoPurchased', { id:id, rounds:q.give, price:q.price });
+ emitRaidEvent('OnAmmoPurchased', { id:id, rounds:pk.rounds, price:price });
+ if(typeof renderRaidBag==='function') renderRaidBag();
  renderAmmoShop();
  return true;
 }
@@ -361,8 +379,12 @@ function ammoBoxForReload(w){
 }
 // 换弹统一走同一入口：先用现有备弹，需要时再拆与当前枪匹配的一盒。
 const _origTryReload = (typeof tryReload==='function') ? tryReload : null;
-tryReload = function(){
+tryReload = function(quick){
  const w = currentAmmoWeapon();
+ // 卡壳 (72_malf): 排障前不能换弹
+ if(w&&typeof MALF!=='undefined'&&w.jam){ MALF.onTriggerBlocked(w); return false; }
+ // 实体弹匣(69_mags): 有没有备匣由弹匣系统判定, 不再拆盒补备弹
+ if(w&&typeof MAGS!=='undefined'&&MAGS.usesMag(w)) return MAGS.reload(w,!!quick);
  if(w&&w.mag<w.def.mag&&w.reserve<=0&&VM.state==='idle'&&player.alive&&player.deployed&&!matchOver){
   const cal=ammoCaliberOf(w.key);
   const key=ammoBoxForReload(w);
@@ -422,18 +444,22 @@ function renderAmmoShop(){
  pnl.classList.remove('hidden');
  const w = currentAmmoWeapon();
  const g = id => ((typeof el==='function') ? el(id) : document.getElementById(id));
- const stat = g('ammoShopStat');
- if(stat) stat.innerHTML = `当前武器 <b>${w ? w.def.name : '无'}</b>`
+ const st = g('ammoShopStat');
+ if(st){
+  const mi=(typeof MAGS!=='undefined'&&w)?MAGS.hudInfo(w):null;
+  st.innerHTML = `当前武器 <b>${w ? w.def.name : '无'}</b>`
    + ` · 弹种 <b>${w && w.ammo ? ammoNameOf(w.ammo) : '空'}</b>`
-   + ` · 备弹 <b>${w ? (w.reserve||0) : 0}/${w ? (w.def.reserve||0) : 0}</b>`
+   + (mi?` · 弹匣 <b>${mi.rounds}/${mi.cap}</b> · 备匣 <b>${mi.spareAll}</b> · 散装 <b>${mi.loose}</b>`
+        :` · 备弹 <b>${w ? (w.reserve||0) : 0}/${w ? (w.def.reserve||0) : 0}</b>`)
    + ` · 余额 <b>¥${formatMoney((typeof META!=='undefined') ? (META.wallet||0) : 0)}</b>`;
+ }
  const packs=currentAmmoPacks();
  if(AMMO_UI.sel >= packs.length) AMMO_UI.sel = 0;
  let rows = '';
  packs.forEach((pk,i)=>{
   const q = ammoQuote(pk, w);
   const affordable=q.ok&&META.wallet>=q.price;
-  const info=q.ok?(affordable?'实发 '+q.give+' 发':'余额不足'):q.reason;
+  const info=q.ok?(affordable?('一盒 '+q.give+' 发 · 放进背包'):'余额不足'):q.reason;
   rows += `<div class="lootRow ammoRow${i===AMMO_UI.sel?' sel':''}${affordable?'':' cant'}" data-ap="${pk.id}">`
         + `<span class="lrMark">${i===AMMO_UI.sel?'▸':' '}</span>`
         + `<span class="lrName">${pk.name} <span>T${pk.tier}</span></span>`
@@ -444,7 +470,7 @@ function renderAmmoShop(){
  const list = g('ammoShopList');
  if(list) list.innerHTML = rows;
  const hint = g('ammoShopHint');
- if(hint) hint.textContent=TOUCHUI?'购买后加入当前武器备弹':('↑/↓ 选择 · Enter 购买 · 数字键直购 · Esc 关闭');
+ if(hint) hint.textContent=TOUCHUI?'购买后放进背包 · 拆盒成散装子弹再装填弹匣':('↑/↓ 选择 · Enter 购买 · 数字键直购 · Esc 关闭 · 买到的整盒需要拆盒装填弹匣');
  if(list && !list._ammoBound){
   list._ammoBound = true;
   list.addEventListener('click', ev=>{

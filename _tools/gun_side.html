@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#1b1e21;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="../vendor/three.min.js"></script>
+<script src="../vendor/GLTFLoaderClassic.js"></script>
+<script>
+const params=new URLSearchParams(location.search);
+const NAME=params.get('m')||'local_m4a1';
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(1280,720); renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x1b1e21);
+scene.add(new THREE.HemisphereLight(0xdfe8f2,0x2a2622,1.9));
+const key=new THREE.DirectionalLight(0xfff2dc,2.2); key.position.set(2.4,3.2,2.6); scene.add(key);
+const rim=new THREE.DirectionalLight(0x9fc0e8,0.9); rim.position.set(-2.5,1.2,-2.2); scene.add(rim);
+const cam=new THREE.PerspectiveCamera(30,1280/720,.01,50);
+// Game space: -Z = barrel, +Y = up. Side view from +X, so barrel points LEFT.
+cam.position.set(2.4,0.12,0); cam.lookAt(0,0.02,0);
+// Ground grid so "up" is unambiguous.
+const grid=new THREE.GridHelper(2,20,0x556,0x334); grid.position.y=-0.16; scene.add(grid);
+new THREE.GLTFLoader().load('../assets/models/guns/'+NAME+'.glb',g=>{
+  const root=g.scene; root.traverse(o=>{ if(o.isMesh){o.material=new THREE.MeshStandardMaterial({color:0x8d9498,roughness:.55,metalness:.35});} });
+  scene.add(root);
+  renderer.render(scene,cam);
+  window.__ready=true;
+});
+</script>
+</body></html>

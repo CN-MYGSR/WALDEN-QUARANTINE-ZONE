@@ -90,6 +90,8 @@ camTrauma=Math.max(0,camTrauma-dt*2.2);
 const sh=camTrauma*camTrauma*0.04;
 const anchor=V3(t.pos.x,t.pos.y+2.4,t.pos.z);
 camera.rotation.order='YXZ';
+// 载具视角不做惯性, 直接同步瞄准角, 避免下车时镜头从旧朝向甩回
+p.viewYaw=p.yaw; p.viewPitch=p.pitch;
 camera.rotation.set(p.pitch+Math.sin(nowT*53)*sh, p.yaw+Math.sin(nowT*67)*sh, 0);
 const fwdV=V3(-Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
 const back=fwdV.clone().negate(); back.y+=0.32; back.normalize();
@@ -114,6 +116,24 @@ ex+=Math.cos(camBobT)*0.011*bobA*Math.cos(p.yaw);
 ez+=Math.cos(camBobT)*0.011*bobA*-Math.sin(p.yaw);
 ey-=p.landDip*0.16;
 camera.position.set(ex,ey,ez);
+// ===== 镜头惯性 (2026-12-05) =====
+// 相机朝向以指数阻尼追随真实瞄准角 yaw/pitch: 甩枪、转身时视野有一点"重量",
+// 停手后很快收敛。开镜时追得更紧(避免影响压枪), 冲刺/被压制时更松, 屏息/架枪更稳。
+// 开火方向走 camForward(), 即相机实际朝向 —— 所以准星中心就是弹道方向, 惯性不会造成瞄点错位。
+if(p.viewInit!==true){ p.viewYaw=p.yaw; p.viewPitch=p.pitch; p.viewInit=true; }
+{
+  const _adsB=(typeof VM!=='undefined'&&VM)?clamp(VM.adsBlend||0,0,1):0;
+  let _viewRate=15+_adsB*28;
+  if(p.sprinting) _viewRate*=0.82;
+  if(p.suppressV>0.35) _viewRate*=0.82;
+  if(p.holdBreath) _viewRate*=1.3;
+  if(p.braced) _viewRate*=1.25;
+  // 固定炮位/机枪: 视角本来就是刚体联动, 不做惯性, 否则准星与枪口/曳光会对不上
+  if(p.onMG||p.onAT||p.onAA||p.onMortar) _viewRate=200;
+  const _viewK=1-Math.exp(-_viewRate*dt);
+  p.viewYaw+=angDiff(p.viewYaw,p.yaw)*_viewK;
+  p.viewPitch+=(p.pitch-p.viewPitch)*_viewK;
+}
 camTrauma=Math.max(0,camTrauma-dt*2.2);
 const sh=camTrauma*camTrauma*0.05;
 const shX=(Math.sin(nowT*67)+Math.sin(nowT*41))*sh;
@@ -121,9 +141,14 @@ const shY=(Math.sin(nowT*53)+Math.sin(nowT*31))*sh;
 const rollBob=Math.sin(camBobT)*0.006*bobA;
 camera.rotation.set(0,0,0);
 camera.rotation.order='YXZ';
-camera.rotation.y=p.yaw+shY*0.5+p.recoilYaw;
-camera.rotation.x=p.pitch+shX*0.5+p.recoilPitch;
+camera.rotation.y=p.viewYaw+shY*0.5+p.recoilYaw;
+camera.rotation.x=p.viewPitch+shX*0.5+p.recoilPitch;
 camera.rotation.z=rollBob+shX*0.3-p.leanT*0.2;
+// 气胸咳嗽 / 踉跄 / 肌肉痉挛: 在最终相机朝向上叠加抖动 (73_trauma)
+if(typeof TRAUMA!=='undefined'&&TRAUMA.cameraOffsets){
+  const _to=TRAUMA.cameraOffsets();
+  camera.rotation.x+=_to.x; camera.rotation.y+=_to.y; camera.rotation.z+=_to.z;
+}
 // 侧身探头(防穿墙)
 if(Math.abs(p.leanT)>0.02){
 const rx2=Math.cos(p.yaw), rz2=-Math.sin(p.yaw);

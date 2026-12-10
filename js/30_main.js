@@ -35,6 +35,7 @@ if(mortarMarker.visible&&!(player.alive&&player.onMortar)) mortarMarker.visible=
 updatePlayer(dt);
 updatePlayerBody(dt);
 if(typeof updateTarkov==='function') updateTarkov(dt);
+if(typeof TACTICAL!=='undefined') TACTICAL.update(dt);
 updateCamera(dt);
 if(typeof NVG!=='undefined') NVG.update(dt);
 updateSunShadow();
@@ -114,6 +115,7 @@ if(typeof updateStrobe==='function') updateStrobe(dt);   // 爆闪手电 (见 15
 player.mouseDX*=Math.pow(0.0001,dt*3);
 player.mouseDY*=Math.pow(0.0001,dt*3);
 updateHUD(dt);
+if(typeof GUNSMITH!=='undefined') GUNSMITH.update();
 NVG.render(()=>{
 renderer.clear();
 // 双摄像机: 先把镜内 RT 渲好, 枪模上的目镜 quad 才能采样到当帧画面

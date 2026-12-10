@@ -1,32 +1,74 @@
 'use strict';
+// 玩家弹道: 带下坠的分段采样 (每 10m 一段), 归零由 71_zero 决定 (NPC 仍走直射线)。
+// 抛物线 drop(t)=k*t²; 段内用直线近似, 先测墙再测人, 取最近命中。
+function ballisticPath(shooter,origin,dir,coef,maxD){
+const STEP=10;
+let prev=origin.clone(), traveled=0;
+for(let t=STEP;t<=maxD+1e-3;t+=STEP){
+const drop=coef*t*t;
+const p=V3(origin.x+dir.x*t,origin.y+dir.y*t-drop,origin.z+dir.z*t);
+const seg=V3(p.x-prev.x,p.y-prev.y,p.z-prev.z);
+const len=seg.length();
+if(len>1e-4){
+const sd=seg.clone().multiplyScalar(1/len);
+const wr=raycastWorld(prev,sd,len);
+const maxSeg=wr?wr.dist:len;
+const sr=raySoldiers(prev,sd,maxSeg,shooter);
+if(sr){
+const d=traveled+sr.t;
+return {sr:{sol:sr.sol,head:sr.head,part:sr.part,t:d},wr:null,endD:d,
+        point:prev.clone().addScaledVector(sd,sr.t)};
+}
+if(wr){
+return {sr:null,wr:{point:wr.point,normal:wr.normal,kind:wr.kind,dist:traveled+wr.dist},
+        endD:traveled+wr.dist,point:prev.clone().addScaledVector(sd,wr.dist)};
+}
+}
+prev=p; traveled=t;
+}
+return {sr:null,wr:null,endD:maxD,point:origin.clone().addScaledVector(dir,maxD)};
+}
 function fireBullet(shooter,origin,dir,def,visMuzzle){
 const maxD=400;
-const wr=raycastWorld(origin,dir,maxD);
-let wallD=wr?wr.dist:maxD;
-const sr=raySoldiers(origin,dir,wallD,shooter);
-let endD;
+let wr=null, sr=null, endD=maxD, hitPoint=null;
+const _coef=(shooter.isPlayer&&typeof ZERO!=='undefined'&&ZERO.dropCoef)?ZERO.dropCoef(shooter.curW):0;
+if(_coef>0){
+  // 枪膛比照门/镜轴低 h: 从枪口高度起算, 归零角才成立
+  const start=origin.clone();
+  if(typeof ZERO.sightH==='function') start.y-=ZERO.sightH(shooter.curW);
+  const bp=ballisticPath(shooter,start,dir,_coef,maxD);
+  wr=bp.wr; sr=bp.sr; endD=bp.endD; hitPoint=bp.point;
+}else{
+  wr=raycastWorld(origin,dir,maxD);
+  const wallD=wr?wr.dist:maxD;
+  sr=raySoldiers(origin,dir,wallD,shooter);
+  if(sr) endD=sr.t; else if(wr) endD=wr.dist;
+}
 if(sr){
-endD=sr.t;
-const hitP=V3(origin.x+dir.x*sr.t,origin.y+dir.y*sr.t,origin.z+dir.z*sr.t);
-bloodFX(hitP);
-let dmg=def.dmg*(sr.head?def.headMul:1);
-// 弹种: 0 RIP / 1 普通 / 2 M855 / 3 M995 / 4 AP —— 决定肉体伤害与穿甲
-const _AD=(typeof AMMO_DEFS!=='undefined')?AMMO_DEFS:null;
-const _am=_AD?((shooter.isPlayer?_AD[shooter.curW&&shooter.curW.ammo]:_AD[shooter.ammoKey])||_AD.ammo_std):null;
-if(_am) dmg*=(_am.dmgMul||1);
-shooter._lastAmmo=_am;
-shooter._lastAmmoT=(typeof nowT!=='undefined')?nowT:0;
-if(!shooter.isPlayer) dmg*=EFF_DIFF.dmgMul*(shooter.dmgMul||1);
-// 开发者控制台的伤害倍率 (window.DEV 由 52_devconsole 挂上, 正常游玩时不存在)
-else if(window.DEV&&window.DEV.dmgMul!==1) dmg*=window.DEV.dmgMul;
-dmg*=clamp(1-Math.max(0,sr.t-40)/220,0.45,1);
-sr.sol.damage(dmg,shooter,sr.head,sr.part);
-if(shooter.isPlayer) onPlayerHit(sr.sol,sr.head);
-} else if(wr){
-endD=wr.dist;
-impactFX(wr.point,wr.normal,wr.kind);
-} else endD=maxD;
-if(Math.random()<1/(def.tracer||3)) spawnTracer(origin.clone().addScaledVector(dir,1.2),dir,Math.max(1,endD-1.5));
+  if(!hitPoint) hitPoint=V3(origin.x+dir.x*sr.t,origin.y+dir.y*sr.t,origin.z+dir.z*sr.t);
+  const hitP=hitPoint;
+  bloodFX(hitP);
+  let dmg=def.dmg*(sr.head?def.headMul:1);
+  // 弹种: 0 RIP / 1 普通 / 2 M855 / 3 M995 / 4 AP —— 决定肉体伤害与穿甲
+  const _AD=(typeof AMMO_DEFS!=='undefined')?AMMO_DEFS:null;
+  const _am=_AD?((shooter.isPlayer?_AD[shooter.curW&&shooter.curW.ammo]:_AD[shooter.ammoKey])||_AD.ammo_std):null;
+  if(_am) dmg*=(_am.dmgMul||1);
+  shooter._lastAmmo=_am;
+  shooter._lastAmmoT=(typeof nowT!=='undefined')?nowT:0;
+  if(!shooter.isPlayer) dmg*=EFF_DIFF.dmgMul*(shooter.dmgMul||1);
+  // 开发者控制台的伤害倍率 (window.DEV 由 52_devconsole 挂上, 正常游玩时不存在)
+  else if(window.DEV&&window.DEV.dmgMul!==1) dmg*=window.DEV.dmgMul;
+  dmg*=clamp(1-Math.max(0,sr.t-40)/220,0.45,1);
+  sr.sol.damage(dmg,shooter,sr.head,sr.part);
+  if(shooter.isPlayer) onPlayerHit(sr.sol,sr.head);
+}else if(wr){
+  endD=wr.dist;
+  impactFX(wr.point,wr.normal,wr.kind);
+}else endD=maxD;
+if(Math.random()<1/(def.tracer||3)){
+  const tdir=(hitPoint&&endD>1.6)?hitPoint.clone().sub(origin).normalize():dir;
+  spawnTracer(origin.clone().addScaledVector(dir,1.2),tdir,Math.max(1,endD-1.5));
+}
 if(visMuzzle) muzzleFXWorld(visMuzzle,dir);
 const dCam=origin.distanceTo(camera.position);
 const rv=camRight();

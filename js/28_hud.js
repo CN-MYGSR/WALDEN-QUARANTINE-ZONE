@@ -36,12 +36,7 @@ function onPlayerHit(sol,isHead){
 // 保留空函数: 18_ballistics.js 每发子弹都会无条件调用它
 }
 function addDirHit(worldAng){
-const rel=worldAng-player.yaw+Math.PI;
-const d=document.createElement('div');
-d.className='dirHit';
-d.style.transform=`rotate(${-rel}rad)`;
-el('dirHits').appendChild(d);
-setTimeout(()=>d.remove(),900);
+// 2026-12-08: 受击方向指示器已按需求删除 (只保留血渍/暗角/抖动/音效)
 }
 function updateScoreboard(){
 const mk=(team,tb)=>{
@@ -349,6 +344,8 @@ node._hudMarkup=markup;
 function emptyMagAction(w){
   if(!w||player.onVehicle||player.onMG||player.onAT||player.onAA||player.onMortar||!player.alive) return '';
   if(VM.state==='reload') return 'loading';
+  // 实体弹匣: 有没有备用匣决定能不能换 (没匣 = nomag, 空匣 = reload-empty)
+  if(typeof MAGS!=='undefined'&&MAGS.usesMag(w)) return MAGS.emptyAction(w)||'';
   if(w.mag>0) return '';
   if(w.reserve>0) return 'reload';
   if(ammoBoxForReload(w)) return 'unbox';
@@ -361,18 +358,36 @@ function updateWeaponGuide(w){
   panel.classList.toggle('hasRounds',handheld);
   const slot=player.curSlot===0?'主武器':'副武器';
   setHudText(el('wslot'),handheld?slot:'');
+  // 归零读数 (71_zero): 开镜后按 V 调, 只在支持的武器上显示
+  const zEl=el('zeroN');
+  if(zEl){
+    const z=(handheld&&typeof ZERO!=='undefined'&&ZERO.supported(w))?ZERO.zeroOf(w):0;
+    const txt=z?('归零 '+z+' m'):'';
+    if(zEl.textContent!==txt) zEl.textContent=txt;
+  }
   const touch=document.body.classList.contains('touchui');
-  const reload=touch?'点换弹':'按 '+keyLabelOf('reload');
+  const RL=keyLabelOf('reload');
   let message='';
   if(action==='loading') message='正在换弹…';
-  else if(action==='reload') message=reload+'，装入备弹';
-  else if(action==='unbox') message=touch?'点拆盒，自动装填':reload+'，拆盒装填';
+  else if(action==='nomag') message=touch?'没有弹匣 · 点换弹开背包装填':'没有弹匣 · 按 '+keyLabelOf('bag')+' 打开背包装填';
+  else if(action==='reload-empty') message=touch?'备用弹匣是空的 · 点换弹开背包装填':'备用弹匣是空的 · 背包GUI里装填';
+  else if(action==='reload') message=touch?'点换弹收回旧匣':'按 '+RL+' 换弹（旧匣收回）· 双击 '+RL+' 快换（掉匣）';
+  else if(action==='unbox') message=touch?'点拆盒，自动装填':RL+' 拆盒装填';
   else if(action==='buy'||action==='find'){
     const family=AMMO_CAL_NAME[ammoCaliberOf(w.key)];
     message=action==='find'?'寻找'+family:'缺'+family+' · '+(touch?'点买弹':keyLabelOf('ammoShop')+' 买弹');
   }
+  // 弹匣里还有子弹时不显示任何数字 —— 只教查弹/换弹手法 (67_ammocheck)
+  else if(handheld) message=touch?'点换弹装匣 · 长按查弹':'按 '+RL+' 换弹 · 双击快换 · 按住查弹';
   setHudText(el('ammoAction'),message);
-  if(touch) setHudText(el('tReload').querySelector('.tLbl'),action==='buy'?'买弹':action==='unbox'?'拆盒':'换弹');
+  if(touch) setHudText(el('tReload').querySelector('.tLbl'),action==='buy'?'买弹':(action==='nomag'||action==='reload-empty')?'装填':action==='unbox'?'拆盒':'换弹');
+  // 枪况 (72_malf): 磨损/泥沙/抽壳钩损坏
+  const cEl=el('condN');
+  if(cEl){
+    const ci=(handheld&&typeof MALF!=='undefined')?MALF.hudInfo(w):null;
+    const txt=ci?('枪况 '+ci.cond+'%'+(ci.dirt>20?' · 泥沙 '+ci.dirt+'%':'')+(ci.extractor?' · 抽壳钩损坏':'')):'';
+    if(cEl.textContent!==txt) cEl.textContent=txt;
+  }
 }
 let hudSlowT=0;
 function updateHUD(dt){
@@ -392,6 +407,29 @@ if(faceEl){
   const on=!!(player&&player.deployed&&typeof RUN!=='undefined'&&RUN&&RUN.faceDown);
   if(on!==faceEl._on){ faceEl._on=on; faceEl.classList.toggle('hidden',!on); }
 }
+// 故障提示 (72_malf): 卡壳 / 排障进度 / 抽壳钩损坏
+try{
+  const mf=el('malfWarn');
+  if(mf){
+    let txt='', cls='';
+    const cw=player&&player.curW;
+    if(player&&player.clearing&&player.clearing.w===cw){
+      txt='排障中… 剩余 '+Math.max(0,player.clearing.total-player.clearing.t).toFixed(1)+'s';
+      cls='ok';
+    }else if(cw&&cw.jam){
+      txt='故障：'+cw.jam.label+' · '+cw.jam.hint+' · 按 '+keyLabelOf('malf')+' 排障';
+      cls='bad';
+    }else if(cw&&typeof MALF!=='undefined'&&MALF.cond(cw).extractor){
+      txt='抽壳钩损坏 · 故障率升高 · 回仓库工作台维修';
+      cls='warn';
+    }
+    if(mf._last!==txt+cls){
+      mf._last=txt+cls;
+      mf.textContent=txt;
+      mf.className=(txt?'malfShow ':'hidden ')+cls;
+    }
+  }
+}catch(e){}
 const w=player.curW;
 if(player.onVehicle&&player.onVehicle.kind==='plane'){
 const t=player.onVehicle;
@@ -510,8 +548,7 @@ el('capBarFill').style.width=(inFlag.cap*100)+'%';
 el('capBarFill').style.background=inFlag.capTeam===0?'#8fc1ff':'#ff9c8a';
 setHudText(el('capTxt'),inFlag.capTeam===player.team?'正在占领…':(inFlag.capTeam===-1?(inFlag.owner===player.team?'我方控制':'站在旗点范围内占领'):'敌军正在占领!'));
 } else cp2.style.display='none';
-dmgFlash=Math.max(0,dmgFlash-dt*2);
-el('dmgOv').style.opacity=dmgFlash;
+dmgFlash=0;   // 2026-12-08: 受击红屏闪已删除, 变量保留兼容旧写入
 // 濒死暗角: 止痛药/吗啡生效期间疼痛被压制, 视觉压迫感同步减弱
 // p.hp/p.maxHp 现在是"全身总血量"(上限440); 濒死暗角要看最危险的部位, 用 tkLowHpRatio
 const hpPct=(typeof tkLowHpRatio==='function')?tkLowHpRatio(player):(player.alive?player.hp/(player.maxHp||100):0);

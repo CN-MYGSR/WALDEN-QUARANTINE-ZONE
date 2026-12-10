@@ -74,7 +74,7 @@
 })();
 </script>
 <title>瓦尔登禁区 · Walden Quarantine Zone</title>
-<link rel="stylesheet" href="css/style.css?v=20261121e">
+<link rel="stylesheet" href="css/style.css?v=20261208k">
 <link rel="stylesheet" href="css/hud.css?v=20261121e">
 <link rel="stylesheet" href="css/settings-report.css?v=20261121e">
 <link rel="stylesheet" href="css/field-inventory.css?v=20261121e">
@@ -84,17 +84,23 @@
 </head>
 <body>
 <div id="ui">
-<div id="dmgOv"></div><div id="supOv"></div><div id="lowOv"></div><div id="vig"></div><div id="bloodOv"></div>
+<div id="supOv"></div><div id="lowOv"></div><div id="vig"></div><div id="bloodOv"></div>
 <div id="rangeHud"><b>靶 场</b><span id="rangeStat">命中 0 / 射击 0</span></div>
-<div id="dirHits"></div>
 <div id="ammoPanel" aria-label="当前武器">
 <div class="weaponTitle"><span id="wslot"></span><strong id="wname"></strong></div>
 <div class="ammoRow">
   <div class="rounds"><span id="magN"></span><span class="ammoCaption">弹匣</span></div>
   <div class="rounds reserve"><span id="resN"></span><span class="ammoCaption">备弹</span></div>
-  <div class="weaponSpec"><span id="ammoType"></span><span id="wmode"></span></div>
+  <div class="weaponSpec"><span id="wmode"></span></div>
 </div>
-<span id="zoomN"></span><div id="ammoAction" role="status"></div><div id="nadeN"></div>
+<span id="zoomN"></span><span id="zeroN"></span><span id="condN"></span><div id="ammoAction" role="status"></div><div id="nadeN"></div>
+</div>
+<div id="ammoCheck" class="hidden" aria-live="polite">
+  <div id="acName">—</div>
+  <div id="acState">—</div>
+  <div id="acBar"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="acSub">—</div>
+  <div id="acHint">按住 R 检查弹药 · 单击 R 换弹 · 双击 R 快换</div>
 </div>
 <div id="healthPanel"><div id="bodyWrap"><div id="bodyFig"><svg viewBox="0 0 56 96" xmlns="http://www.w3.org/2000/svg">
 <ellipse id="bp-head" class="bp" cx="28" cy="11" rx="9" ry="9.5"><title>头部</title></ellipse>
@@ -110,6 +116,12 @@
 <!-- 爆闪手电: 自己也被晃眼时的纯白屏 (见 15c_flashlight 的 STROBE.blindT) -->
 <div id="strobeOv"></div>
 <div id="quickHud" style="display:none"></div>
+<!-- 武器故障提示: 卡壳 / 排障进度 (见 72_malf) -->
+<div id="malfWarn" class="hidden" role="status" aria-live="polite"></div>
+<!-- 双手全黑等部位限制提示 (75_bodyrules) -->
+<div id="handsWarn" role="status" aria-live="polite"></div>
+<!-- 创伤状态: 气胸 / 踉跄 / 肌肉痉挛 (见 73_trauma) -->
+<div id="traumaHud" role="status" aria-live="polite"></div>
 <div id="lootPanel" class="hidden" data-view="list" role="dialog" aria-modal="true" aria-labelledby="lootTitle">
 <div class="inventoryHead"><h2 id="lootTitle">搜刮</h2><button type="button" class="bagAct ghost" id="lootClose">关闭</button></div>
 <div class="inventoryBar"><div class="inventoryViews" aria-label="搜刮方式" role="group"><button type="button" data-view="list" aria-pressed="true">物品清单</button><button type="button" data-view="grid" aria-pressed="false">整理格位</button></div><span id="lootSpace"></span></div>
@@ -119,6 +131,11 @@
 <div id="bagPanelHead" class="inventoryHead"><h2 id="bagPanelTitle">随身背包</h2><span id="bagPanelStat"></span></div>
 <div class="inventoryBar"><div class="inventoryViews" aria-label="背包显示" role="group"><button type="button" data-view="list" aria-pressed="true">物品清单</button><button type="button" data-view="grid" aria-pressed="false">整理格位</button></div></div>
 <div id="bagPanelList"></div>
+<!-- 实体弹匣: 弹匣是独立实例(口径/容量/余弹/弹种), 不占网格, 在这里装填/查看 (见 69_mags) -->
+<div id="bagMagSection" class="bagMagSection hidden">
+<div class="bagMagHead">弹匣 <span id="bagMagLoose"></span></div>
+<div id="bagMagList"></div>
+</div>
 <!-- 安全箱: 以前只有"放进去"没有"取出来", 而且面板里根本看不到箱里装了什么。
      现在列出内容, 每行带一个「取出」按钮(点一下回背包, 背包满会明确提示)。
      箱里没东西时整块隐藏, 不占手机屏幕高度。 -->
@@ -162,6 +179,8 @@
 <div id="fps"></div>
 <div id="fieldKeys"><kbd data-k="bag">Tab</kbd> 背包</div>
 <div id="downHud"></div>
+<!-- 队友治疗读条 (74_medic) -->
+<div id="healHud"></div>
 <div id="clsTip"></div>
 </div>
 <div id="blackOv"></div>
@@ -194,6 +213,8 @@
 <div class="tbtn sm" id="tSkill" data-act="skill"><span class="tLbl">技能</span></div>
 <div class="tbtn sm" id="tHeal" data-act="heal"><span class="tIco">✚</span><span class="tLbl">用药</span></div>
 <div class="tbtn sm" id="tNvg" data-act="nvg"><span class="tIco">◐</span><span class="tLbl">夜视</span></div>
+<div class="tbtn sm hiddenT" id="tMalf" data-act="malf"><span class="tIco">⚙</span><span class="tLbl">排障</span></div>
+<div class="tbtn sm hiddenT" id="tZero" data-act="zero"><span class="tIco">⌖</span><span class="tLbl">归零</span></div>
 <div class="tbtn sm" id="tEat" data-act="eat"><span class="tIco">🍖</span><span class="tLbl">进食</span></div>
 <div class="tbtn sm" id="tMedWheel" data-act="medwheel"><span class="tIco">▦</span><span class="tLbl">药品</span></div>
 <div class="tbtn sm" id="tBuildSel" data-act="buildsel"><span class="tLbl">工事</span></div>
@@ -355,17 +376,17 @@
 <section id="setGuide" role="tabpanel" aria-labelledby="tabGuide" hidden><div id="ctrlHelp">
 <details open><summary>移动与瞄准</summary>
 <p><b data-k="forward" data-k2="back">W/S</b> 前后移动，<b data-k="left" data-k2="right">A/D</b> 左右移动，<b data-k="sprint">Shift</b> 疾跑，<b data-k="jump">空格</b> 跳跃。</p>
-<p><b data-k="crouch">C</b> 蹲下，<b data-k="prone">Z</b> 趴下，<b data-k="brace">X</b> 架枪，<b data-k="leanL" data-k2="leanR">Q/E</b> 探身。</p>
+<p><b data-k="crouch">C</b> 蹲下；奔跑时按 C 滑铲，<b data-k="prone">Z</b> 趴下，<b data-k="brace">X</b> 架枪，<b data-k="leanL" data-k2="leanR">Q/E</b> 探身。</p>
 <p>左键射击，右键瞄准。变倍镜开镜后用滚轮或 <b data-k="zoomOut" data-k2="zoomIn">[/]</b> 调倍。触屏在瞄准键上上下拖动。右键与浏览器手势冲突时可在「操控」中选择切换瞄准。</p></details>
 <details><summary>武器与装备</summary>
-<p><b data-k="reload">R</b> 装填，<b data-k="slot1" data-k2="slot2">1/2</b> 切枪，<b data-k="melee">V</b> 近战。<b data-k="nade">3</b> 取出手雷并按住右键蓄力，<b data-k="flash" data-k2="smoke">4/5</b> 投闪光弹或烟雾弹。</p>
-<p>投掷物需先在市集购买，再于部署时带入。<b data-k="flashLight">G</b> 操作照明配件，<b data-k="nvg">N</b> 开关所带夜视仪或面罩。夜视仪需要在工坊装入战术配件槽，白天开启会过曝，阵亡可能丢失。</p></details>
+<p><b data-k="reload">R</b> 装填，<b data-k="slot1" data-k2="slot2">1/2</b> 切枪，<b data-k="melee">V</b> 近战；开镜后按 <b data-k="melee">V</b> 按预估距离调整归零；卡壳时按 <b data-k="malf">G</b> 排障。<b data-k="nade">3</b> 取出手雷并按住右键蓄力，<b data-k="flash" data-k2="smoke">4/5</b> 投闪光弹或烟雾弹。</p>
+<p>投掷物需先在市集购买，再于部署时带入。<b data-k="flashLight">T</b> 操作照明配件，<b data-k="nvg">N</b> 开关所带夜视仪或面罩。头戴夜视仪不依赖武器瞄具或配件槽，ISO 会根据环境亮度自动调节，阵亡可能丢失。</p></details>
 <details><summary>搜刮、补给与撤离</summary>
-<p><b data-k="interact">F</b> 互动或拿取，<b data-k="lootUp" data-k2="lootDown">↑/↓</b> 选择物资。<b data-k="bag">Tab</b> 背包，<b data-k="ammoShop">I</b> 弹药商店，<b data-k="map">M</b> 地图。</p>
+<p><b data-k="interact">F</b> 互动、拿取或治疗受伤队友，<b data-k="lootUp" data-k2="lootDown">↑/↓</b> 选择物资。<b data-k="bag">Tab</b> 背包，<b data-k="ammoShop">I</b> 弹药商店，<b data-k="map">M</b> 地图。</p>
 <p><b data-k="heal">H</b> 用药，<b data-k="medwheel">B</b> 药品轮盘，<b data-k="eat">K</b> 进食，<b data-k="food">J</b> 切换食物。饥饿或脱水会持续掉血。</p>
 <p>局内只有一次生命。在撤离区停留至读条完成即可带出物资。安全箱能保住其中的物品，投保的装备阵亡后有机会返还。</p></details>
 <details><summary>兵种与小队</summary>
-<p><b data-k="skill">O</b> 使用兵种技能，工程兵按 <b data-k="build">6</b> 选择工事。<b data-k="squadAttack" data-k2="squadFollow">T/Y</b> 下令进攻或跟随，<b data-k="squadGuard">U</b> 守卫，<b data-k="score">P</b> 看计分板。</p></details>
+<p><b data-k="skill">O</b> 使用战术专精/兵种技能，奔跑时按蹲键滑铲；工程兵按 <b data-k="build">6</b> 选择工事。<b data-k="squadAttack" data-k2="squadFollow">T/Y</b> 下令进攻或跟随，<b data-k="squadGuard">U</b> 守卫，<b data-k="score">P</b> 看计分板。</p></details>
 </div></section>
 </div>
 </div>
@@ -381,6 +402,7 @@
 <div id="deployLeft">
 <p id="netTeamNote" class="fieldNote" hidden></p>
 <p id="chapterKit" class="fieldNote" hidden>本章配发 M4、M1911、弹药和医疗品。登船需要从仓库带一张通行证。</p>
+<section id="tacticalSpec"><div class="secLabel">战术专精 · 技能</div><div id="specGrid" class="specGrid" role="group" aria-label="选择战术专精"></div><p id="specDesc" class="fieldNote"></p></section>
 <div class="rowFlex" id="classGrid" style="display:none"></div>
 <div class="loadFields">
 <label>主武器<select id="arsenalSelect"></select></label>
@@ -392,6 +414,11 @@
 <div id="deployAmmoHelp"></div>
 <div id="deployAmmoList"></div>
 </section>
+<section id="deployMags">
+<div class="secLabel">携带弹匣 <span id="deployMagCount"></span></div>
+<div id="deployMagHelp"></div>
+<div id="deployMagList"></div>
+</section>
 <details class="menuFold"><summary>护甲与携行装备</summary>
 <div class="loadFields">
 <label>防弹衣<select id="armorSelect"></select></label>
@@ -400,7 +427,7 @@
 <label>战术耳机<select id="headsetSelect"></select></label>
 <label>背包<select id="packSelect"></select></label>
 <label>胸挂 · 单件最多 2 格<select id="chestSelect"></select></label>
-<label>夜视仪 · 需主武器配件槽<select id="nvgSelect"></select></label>
+<label>头戴夜视仪 · 部署时携带<select id="nvgSelect"></select></label>
 <label class="checkField"><input type="checkbox" id="faceShieldChk">展开头盔面罩，并收起夜视仪</label>
 </div><div id="loadoutSummary" class="fieldNote"></div></details>
 <details class="menuFold"><summary>补给与投掷物</summary>
@@ -455,17 +482,17 @@
 <script src="js/00_core.js?v=20261030k"></script>
 <script src="js/00b_elo.js?v=20261030k"></script>
 <script src="js/01_data.js?v=20261030k"></script>
-<script src="js/02_audio.js?v=20261115a"></script>
-<script src="js/03_renderer.js?v=20261121a"></script>
-<script src="js/04_textures.js?v=20261121a"></script>
+<script src="js/02_audio.js?v=20261209a"></script>
+<script src="js/03_renderer.js?v=20261207a"></script>
+<script src="js/04_textures.js?v=20261207a"></script>
 <script src="js/05_terrain.js?v=20261030k"></script>
 <script src="js/06_collision.js?v=20261030k"></script>
 <script src="js/07_props.js?v=20261121a"></script>
 <script src="js/07b_batch.js?v=20261121a"></script>
 <script src="js/07c_buildings.js?v=20261121a"></script>
-<script src="js/07d_lab.js?v=20261030k"></script>
-<script src="js/07e_port.js?v=20261030k"></script>
-<script src="js/07f_airport.js?v=20261030k"></script>
+<script src="js/07d_lab.js?v=20261207a"></script>
+<script src="js/07e_port.js?v=20261207a"></script>
+<script src="js/07f_airport.js?v=20261207a"></script>
 <script src="js/07g_anvil.js?v=20261030k"></script>
 <script src="js/07h_range.js?v=20261030k"></script>
 <script src="js/08_world.js?v=20261121a"></script>
@@ -473,34 +500,34 @@
 <script src="js/10_nav.js?v=20261030k"></script>
 <script src="js/11_particles.js?v=20261030k"></script>
 <script src="js/12_weather_fx.js?v=20261030k"></script>
-<script src="js/13_weapons_data.js?v=20261121e"></script>
-<script src="js/14_gunmodels.js?v=20261121e"></script>
-<script src="js/14b_weapon_mods.js?v=20261121e"></script>
-<script src="js/15_viewmodel.js?v=20261121e"></script>
-<script src="js/15c_flashlight.js?v=20261120a"></script>
-<script src="js/16_soldier.js?v=20261121e"></script>
+<script src="js/13_weapons_data.js?v=20261209a"></script>
+<script src="js/14_gunmodels.js?v=20261207a"></script>
+<script src="js/14b_weapon_mods.js?v=20261208c"></script>
+<script src="js/15_viewmodel.js?v=20261208d"></script>
+<script src="js/15c_flashlight.js?v=20261123a"></script>
+<script src="js/16_soldier.js?v=20261207b"></script>
 <script src="js/17_ragdoll.js?v=20261119a"></script>
-<script src="js/18_ballistics.js?v=20261119a"></script>
-<script src="js/19_bot.js?v=20261121a"></script>
+<script src="js/18_ballistics.js?v=20261208d"></script>
+<script src="js/19_bot.js?v=20261209a"></script>
 <script src="js/20_explosives.js?v=20261119a"></script>
 <script src="js/22_emplacements.js?v=20261030k"></script>
-<script src="js/23_player.js?v=20261030k"></script>
-<script src="js/24_input.js?v=20261121e"></script>
-<script src="js/25_player_update.js?v=20261121e"></script>
-<script src="js/26_camera.js?v=20261030k"></script>
+<script src="js/23_player.js?v=20261208b"></script>
+<script src="js/24_input.js?v=20261208m"></script>
+<script src="js/25_player_update.js?v=20261208n"></script>
+<script src="js/26_camera.js?v=20261208g"></script>
 <script src="js/27_gamemode.js?v=20261121e"></script>
-<script src="js/28_hud.js?v=20261121e"></script>
-<script src="js/29_menus.js?v=20261121e"></script>
+<script src="js/28_hud.js?v=20261208g"></script>
+<script src="js/29_menus.js?v=20261208b"></script>
 <script src="js/30c_cutscene.js?v=20261030k"></script>
-<script src="js/30_main.js?v=20261121a"></script>
-<script src="js/31_touch.js?v=20261121e"></script>
-<script src="js/34_nvg.js?v=20261116c"></script>
-<script src="js/37_meta.js?v=20261121e"></script>
-<script src="js/38_tarkov.js?v=20261121e"></script>
+<script src="js/30_main.js?v=20261123a"></script>
+<script src="js/31_touch.js?v=20261208m"></script>
+<script src="js/34_nvg.js?v=20261123b"></script>
+<script src="js/37_meta.js?v=20261209a"></script>
+<script src="js/38_tarkov.js?v=20261209c"></script>
 <script src="js/35_extraction.js?v=20261121e"></script>
 <script src="js/39_quests.js?v=20261121e"></script>
-<script src="js/40_raidshop.js?v=20261121e"></script>
-<script src="js/41_raidloot.js?v=20261121e"></script>
+<script src="js/40_raidshop.js?v=20261209a"></script>
+<script src="js/41_raidloot.js?v=20261209a"></script>
 <script src="js/42_shake.js?v=20261030k"></script>
 <script src="js/43_maps.js?v=20261121e"></script>
 <script src="js/45_elo_bots.js?v=20261030k"></script>
@@ -518,26 +545,50 @@
 <!-- 设置扩展: 键位自定义 + 手机端按钮布局 (依赖 24_input 的键位映射层与 31_touch 的按钮) -->
 <script src="js/51_settings.js?v=20261121e"></script>
 <!-- 开发者控制台: 按 \ (Backslash) 或 F2 开关 (不写进作品简介/版本日志) -->
-<script src="js/52_devconsole.js?v=20261030k"></script>
+<script src="js/52_devconsole.js?v=20261208b"></script>
 <!-- 药品轮盘: 依赖 38_tarkov(MED_DEFS/RUN) 与 40_raidshop(useLootFromBag), 所以放在最后 -->
 <!-- VibeHub SDK: 必须用绝对地址（游戏页在 vibeapps 域，相对路径会 404） -->
 <script async src="https://vibe.lumigrav.space/sdk/v3/vibehub.js"></script>
 <script src="js/53_medwheel.js?v=20261121e"></script>
 <script src="js/54_vibe.js?v=20261121e"></script>
 <script src="js/55_net.js?v=20261121e"></script>
-<script src="js/56_story.js?v=20261121e"></script>
-<script src="js/57_downed.js?v=20261119a"></script>
+<script src="js/56_story.js?v=20261208b"></script>
+<script src="js/57_downed.js?v=20261209b"></script>
 <script src="js/58_vault.js?v=20261030k"></script>
 <script src="js/59_screenfx.js?v=20261030k"></script>
 <script src="js/60_falldmg.js?v=20261030k"></script>
-<script src="js/61_range.js?v=20261121e"></script>
+<script src="js/61_range.js?v=20261208b"></script>
 <!-- 双摄像机镜内渲染: 主相机 + 目镜 RT, 关镜后镜片仍在渲染 (见 63_scope) -->
-<script src="js/63_scope.js?v=20261121e"></script>
+<script src="js/63_scope.js?v=20261210a"></script>
 <!-- 配音: 英文语音 + 中文字幕 (assets/vo/manifest.json) -->
 <script src="js/64_voice.js?v=20261121e"></script>
 <!-- 网格库存: 仓库 / 背包 / 物资容器 (见 65_invgrid) -->
 <script src="js/65_invgrid.js?v=20261121e"></script>
 <!-- 每张地图的 BOSS: 街区守备不攻击 BOSS, 其他地图会围剿 (见 66_boss) -->
 <script src="js/66_boss.js?v=20261119a"></script>
+<script src="js/67_tactical.js?v=20261123a"></script>
+<!-- 查弹/换弹: HUD 不显示弹匣数, 按住 R 浮动提示近似弹药, 单击 R 换弹 / 双击 R 快换 (见 67_ammocheck) -->
+<script src="js/67_ammocheck.js?v=20261208b"></script>
+<script src="js/68_gunsmith.js?v=20261208c"></script>
+<!-- 实体弹匣: 部署带匣 / 换匣 / 掉匣 F 拾取 / 背包GUI装填 (见 69_mags, 必须最后加载) -->
+<script src="js/69_mags.js?v=20261209a"></script>
+<!-- 瞄具手感: 腰射镜内扭曲 + 出瞳豆形遮黑 + 红点/全息分划漂移 (见 70_optic_feel) -->
+<script src="js/70_optic_feel.js?v=20261208d"></script>
+<!-- 归零: 开镜后 V 调预估距离, 准星 Y 轴下移抵消弹道下坠 (见 71_zero) -->
+<script src="js/71_zero.js?v=20261208d"></script>
+<!-- 武器故障: 弹簧/底火/过热泥沙/抽壳钩 + G 排障 + 仓库维修 (见 72_malf) -->
+<script src="js/72_malf.js?v=20261208f"></script>
+<!-- 创伤: 气胸 / 踉跄 / 肌肉痉挛 + 删除受击指示器 (见 73_trauma) -->
+<script src="js/73_trauma.js?v=20261208h"></script>
+<!-- 队友治疗: 靠近友军按 F 治疗 + AI 医疗兵状态机 (见 74_medic) -->
+<script src="js/74_medic.js?v=20261208k"></script>
+<!-- 拟真部位规则: 腿黑倒地 / 手黑禁用物品 / 胸黑倒地 / 胃黑饱食清零 / 头黑即死 (见 75_bodyrules) -->
+<script src="js/75_bodyrules.js?v=20261209b"></script>
+<!-- 背包物品碰撞声: 玩家移动时按背包载重概率播放真实录音 (见 76_bagrattle) -->
+<script src="js/76_bagrattle.js?v=20261209a"></script>
+<!-- 头部脑震荡: 致命头部伤按超杀量概率转为倒地 (见 77_headconcussion) -->
+<script src="js/77_headconcussion.js?v=20261209d"></script>
+<!-- NPC 同步: 真实口径/备弹/故障/脑震荡/医疗兵治疗队友 (见 78_npc_parity) -->
+<script src="js/78_npc_parity.js?v=20261209a"></script>
 </body>
 </html>

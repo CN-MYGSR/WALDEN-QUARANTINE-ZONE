@@ -1,0 +1,13 @@
+'use strict';
+const http=require('http'),path=require('path'),WS=require('./ws'),{spawn}=require('child_process');
+const PORT=9897,URL='http://127.0.0.1:8123/index.html'; const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const ud=path.join(require('os').tmpdir(),'hand_'+Date.now()); const proc=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port='+PORT,'--user-data-dir='+ud,'--window-size=1280,760','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--mute-audio','about:blank'],{stdio:'ignore'}); await sleep(2500); let list=null; for(let i=0;i<30;i++){try{list=await new Promise((res,rej)=>http.get('http://127.0.0.1:'+PORT+'/json/list',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>res(JSON.parse(d)))}).on('error',rej));if(list&&list.length)break;}catch(e){await sleep(500)}} const page=(list||[]).find(t=>t.type==='page'); const ws=new WS(page.webSocketDebuggerUrl,{perMessageDeflate:false}); let id=0,pend={}; ws.on('message',m=>{const j=JSON.parse(m);if(j.id&&pend[j.id])pend[j.id](j)}); await new Promise(r=>ws.on('open',r)); const rpc=(me,pa)=>new Promise(r=>{const i=++id;pend[i]=r;ws.send(JSON.stringify({id:i,method:me,params:pa||{}}))}); const ev=async e=>{const o=await rpc('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});if(o.result&&o.result.exceptionDetails)return 'EXC '+((o.result.exceptionDetails.exception||{}).description||'');return o.result&&o.result.result?o.result.result.value:JSON.stringify(o)}; await rpc('Page.enable');await rpc('Runtime.enable'); await rpc('Page.navigate',{url:URL}); await sleep(12000); await ev(`(function(){try{el('menu').classList.add('hidden');startMatch();showDeploy(false);selectedSpawn=-1;deployPlayer();return 'ok'}catch(e){return 'ERR '+e.message}})()`); await sleep(2500); console.log(await ev(`JSON.stringify((function(){
+ const m=soldiers.find(b=>b.alive&&b.mesh).mesh; const T=m.torsoG;
+ m.armR.sh.rotation.set(-0.6,0,-0.25); m.armR.el.rotation.x=-1.5;
+ m.armL.sh.rotation.set(-1.3,0,0.45); m.armL.el.rotation.x=-0.2;
+ m.gunG.position.set(0.14,0.4,0.1); m.gunG.rotation.set(0,0,0);
+ m.root.updateMatrixWorld(true);
+ const inv=T.matrixWorld.clone().invert();
+ const loc=o=>{const v=new THREE.Vector3();o.getWorldPosition(v);return v.applyMatrix4(inv).toArray().map(x=>+x.toFixed(3));};
+ return {rHand:loc(m.armR.hand),lHand:loc(m.armL.hand),rElbow:loc(m.armR.el),lElbow:loc(m.armL.el),gun:m.gunG.position.toArray(),gunRot:m.gunG.rotation.toArray(),torso:m.torsoG.position.toArray()};
+})())`)); ws.close();proc.kill();process.exit(0)})().catch(e=>{console.error(e.stack||e.message);process.exit(1)});

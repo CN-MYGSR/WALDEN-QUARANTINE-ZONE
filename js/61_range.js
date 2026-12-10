@@ -250,7 +250,7 @@ function rangeAfterDeploy(){
     player.vel.set(0,0,0);
   }catch(e){}
   // 出生点默认朝「地图中心」, 而靶道在 -z 方向 → 这里直接面向靶子
-  try{ player.yaw=0; player.pitch=0; }catch(e){}
+  try{ player.yaw=0; player.pitch=0; player.viewYaw=0; player.viewPitch=0; }catch(e){}
   // sf_range 是一次性标记: 部署成功后清掉, 下次进沙盒不会还落在靶场图
   try{ localStorage.removeItem('sf_range'); }catch(e){}
   // 靶场不按 5 分钟结算 —— 练够了自己走

@@ -23,8 +23,15 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(('127.0.0.1', PORT), NoCacheHandler) as httpd:
+# 必须用 ThreadingTCPServer: 单线程 TCPServer 一次只处理一个请求, Chrome 并发拉 78 个脚本时
+# 队列会溢出丢连接, 页面表现成"某某 is not defined"的连锁报错 (与 serve_nocache.py 同理)。
+class ThreadedServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 128
+
+
+with ThreadedServer(('127.0.0.1', PORT), NoCacheHandler) as httpd:
     print('serving %s at http://127.0.0.1:%d/  (no-cache)' % (ROOT, PORT))
     try:
         httpd.serve_forever()

@@ -560,6 +560,10 @@ const stillThreat=engaged&&distT>6&&Math.abs(angDiff(this.mgUse.face+Math.PI,Mat
 if(this.mgT<=0||(engaged&&distT<7)||(!stillThreat&&this.mgT<12)){ this.mgUse.user=null; this.mgUse=null; }
 else return;
 }
+// 医疗兵 (74_medic): 玩家重伤且附近没有近战威胁时, 先去治疗玩家
+if(!(engaged&&distT<20)&&typeof this.tryStartMedic==='function'&&this.tryStartMedic(engaged,distT)) return;
+// 同步医疗: NPC 医疗兵也会治疗附近的 NPC 队友 (见 78_npc_parity)
+if(!(engaged&&distT<20)&&typeof this.tryStartMedicAlly==='function'&&this.tryStartMedicAlly(engaged,distT)) return;
 // 小队指令: 最高优先级, 只有敌人近身(20m)才暂缓执行
 if(this.inSquad&&!(engaged&&distT<20)){
 this.tickSlotJitter();
@@ -965,13 +969,16 @@ this.aimErrX*=Math.pow(0.18,dt); this.aimErrY*=Math.pow(0.18,dt);
 if(this.reloadT>0){
 this.reloadT-=dt;
 if(this.reloadT<=0){
-this.mag=this.def.mag;
-if(this.slots&&this.slots[0]) this.slots[0].mag=this.slots[0].def.mag;
+if(typeof NPCGEAR!=='undefined') NPCGEAR.reload(this,0);
+else { this.mag=this.def.mag; if(this.slots&&this.slots[0]) this.slots[0].mag=this.slots[0].def.mag; }
 }
 }
 if(this.pReloadT>0){
 this.pReloadT-=dt;
-if(this.pReloadT<=0&&this.slots[1]) this.pMag=this.slots[1].def.mag;
+if(this.pReloadT<=0&&this.slots[1]){
+ if(typeof NPCGEAR!=='undefined') NPCGEAR.reload(this,1);
+ else this.pMag=this.slots[1].def.mag;
+}
 }
 if(this.boltT>0) this.boltT-=dt;
 if(this.fireT>0) this.fireT-=dt;
@@ -1152,6 +1159,18 @@ if(this.mesh&&Math.random()<dt*6) this.mesh.armR.sh.userData.swing=0.3;
 if(this.rescueProg>=DOWN_RESCUE_T){ this.rescueProg=0; this.rescueMate=null; this.state='idle'; reviveUnit(rt,this); }
 }
 }
+}
+else if(this.state==='medic'){
+  let mv=null;
+  if(typeof this.medicTick==='function') mv=this.medicTick(dt);
+  else this.state='idle';
+  if(mv&&mv.move){ moveYaw=mv.yaw; wantMove=true; speed=mv.speed; }
+}
+else if(this.state==='medicAlly'){
+  let mv=null;
+  if(typeof this.medicTickAlly==='function') mv=this.medicTickAlly(dt);
+  else this.state='idle';
+  if(mv&&mv.move){ moveYaw=mv.yaw; wantMove=true; speed=mv.speed; }
 }
 else if(this.state==='loot'){
 const r=this.lootRef;

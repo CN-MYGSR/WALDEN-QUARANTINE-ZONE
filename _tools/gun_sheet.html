@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#1b1e21;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="../vendor/three.min.js"></script>
+<script src="../vendor/GLTFLoaderClassic.js"></script>
+<script>
+const NAMES=['local_m4a1','local_ar15','local_ak47','local_aks74','local_g36c','local_aug',
+ 'local_mp5','local_bizon','local_ppsh','local_garand','local_m91','local_mas36',
+ 'local_rem700','local_m21','local_svd','local_aiae','local_m249','local_m60',
+ 'local_rpd','local_pkm','local_zb26','local_colt1911','local_glock17','local_glock18',
+ 'local_usp','local_deagle','local_sig','local_mortar'];
+const COLS=7, CELL=180, ROWS=Math.ceil(NAMES.length/COLS), W=COLS*CELL, H=ROWS*CELL;
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(1);
+renderer.setSize(W,H,false);
+renderer.domElement.style.width=W+'px';
+renderer.domElement.style.height=H+'px';
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.2;
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x1b1e21);
+scene.add(new THREE.HemisphereLight(0xe4ecf6,0x2a2622,2.2));
+const k=new THREE.DirectionalLight(0xfff4e0,2.0); k.position.set(2,3,2); scene.add(k);
+const rim=new THREE.DirectionalLight(0x9fc0e8,0.9); rim.position.set(-2,1,-2); scene.add(rim);
+const cam=new THREE.OrthographicCamera(-0.60,0.60,0.36,-0.36,0.01,20);
+cam.position.set(2.2,0,0);
+cam.lookAt(0,0,0);
+cam.updateProjectionMatrix();
+const loader=new THREE.GLTFLoader();
+const roots=[];
+let pending=NAMES.length;
+NAMES.forEach((name,i)=>{
+  loader.load('../assets/models/guns/'+name+'.glb',g=>{
+    const root=g.scene;
+    root.traverse(o=>{ if(o.isMesh) o.material=new THREE.MeshStandardMaterial({color:0x9aa2a8,roughness:.55,metalness:.3}); });
+    roots[i]=root; scene.add(root);
+    if(--pending===0) drawAll();
+  },undefined,()=>{ if(--pending===0) drawAll(); });
+});
+function drawAll(){
+  renderer.setSize(W,H,false);
+  renderer.setScissorTest(true);
+  renderer.setClearColor(0x1b1e21,1);
+  renderer.clear(true,true,true);
+  for(let i=0;i<NAMES.length;i++){
+    if(!roots[i]) continue;
+    const col=i%COLS, row=(i/COLS)|0;
+    const x=col*CELL, y=H-(row+1)*CELL;
+    for(let j=0;j<roots.length;j++) if(roots[j]) roots[j].visible=(j===i);
+    roots[i].position.set(0,0,0);
+    roots[i].rotation.set(0,0,0);
+    renderer.setViewport(x,y,CELL,CELL);
+    renderer.setScissor(x,y,CELL,CELL);
+    renderer.render(scene,cam);
+  }
+  renderer.setScissorTest(false);
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d');
+  g.drawImage(renderer.domElement,0,0);
+  g.font='bold 11px monospace'; g.fillStyle='#ffd27a'; g.textAlign='center';
+  NAMES.forEach((n,i)=>{ const col=i%COLS,row=(i/COLS)|0;
+    g.fillText(n.replace('local_',''), col*CELL+CELL/2, row*CELL+13); });
+  const img=new Image(); img.onload=()=>{ window.__png=img.src; window.__ready=true; };
+  img.src=c.toDataURL('image/png');
+}
+</script>
+</body></html>

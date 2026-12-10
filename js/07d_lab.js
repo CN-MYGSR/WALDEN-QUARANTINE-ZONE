@@ -31,65 +31,18 @@ const LAB_EXT_Z=74;     // 撤离灯塔坐标 (与 01_data 的 CAMPAIGN.extract 
 // 1) 材质 / 纹理
 // =====================================================================
 // 地面: 深色 PVC 地胶 + 分格缝 + 陈年污渍
-MAT.labFloor=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#3b4046'; g.fillRect(0,0,w,h);
-const n=8,s=w/n;
-g.strokeStyle='#2b2f34'; g.lineWidth=2;
-for(let i=0;i<=n;i++){
-g.beginPath(); g.moveTo(i*s,0); g.lineTo(i*s,h); g.stroke();
-g.beginPath(); g.moveTo(0,i*s); g.lineTo(w,i*s); g.stroke();
-}
-speckle(g,w,h,180,'#24282c','#4a5058',1,4);
-for(let i=0;i<26;i++){
-g.fillStyle=`rgba(${randi(14,34)},${randi(18,38)},${randi(20,42)},${rand(0.06,0.26).toFixed(2)})`;
-g.beginPath(); g.arc(rand(0,w),rand(0,h),rand(4,30),0,TAU); g.fill();
-}
-for(let i=0;i<22;i++){
-g.fillStyle=`rgba(160,170,172,${rand(0.02,0.07).toFixed(2)})`;
-g.fillRect(rand(0,w),rand(0,h),rand(6,34),rand(1,3));
-}
-},30,30)});
+MAT.labFloor=pbrMat(TEX.concreteSet,{color:0x6a7076, roughness:0.88, metalness:0.05, normalScale:0.5});
 
 // 外周墙 / 隔断: 预制混凝土墙板 (水平板缝 + 水渍垂痕)
-MAT.labWall=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#585d63'; g.fillRect(0,0,w,h);
-g.fillStyle='#454a50';
-for(let i=1;i<4;i++) g.fillRect(0,i*64-1,w,3);
-g.fillStyle='#4e5359';
-for(let i=1;i<4;i++) g.fillRect(i*64-1,0,2,h);
-speckle(g,w,h,150,'#3c4147','#6b7178',1,4);
-for(let i=0;i<20;i++){
-g.fillStyle=`rgba(36,40,44,${rand(0.05,0.2).toFixed(2)})`;
-g.fillRect(rand(0,w),rand(0,h*0.55),rand(2,7),rand(12,66));
-}
-},2,1)});
+MAT.labWall=pbrMat(TEX.concreteSet,{color:0x7a8086, roughness:0.94, normalScale:0.6});
 
 // 内墙: 深灰金属墙板 (机房 / 动力间)
-MAT.labPanel=new THREE.MeshLambertMaterial({map:makeTex(256,256,(g,w,h)=>{
-g.fillStyle='#43484e'; g.fillRect(0,0,w,h);
-g.strokeStyle='#383d42'; g.lineWidth=3;
-for(let i=0;i<=4;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,h); g.stroke(); }
-g.strokeStyle='#4c5258';
-for(let i=0;i<=2;i++){ g.beginPath(); g.moveTo(0,i*128); g.lineTo(w,i*128); g.stroke(); }
-speckle(g,w,h,120,'#33383d','#565c62',1,3);
-for(let i=0;i<10;i++){
-g.fillStyle=`rgba(120,110,80,${rand(0.03,0.1).toFixed(2)})`;
-g.fillRect(rand(0,w),rand(0,h),rand(4,20),rand(2,6));
-}
-},2,2)});
+MAT.labPanel=pbrMat(TEX.metalSet,{color:0x6e747a, roughness:0.62, metalness:0.4, normalScale:0.7});
 
 // 天花板: 更暗的吸音板
-MAT.labCeil=new THREE.MeshLambertMaterial({map:makeTex(128,128,(g,w,h)=>{
-g.fillStyle='#31363b'; g.fillRect(0,0,w,h);
-speckle(g,w,h,90,'#252a2e','#3b4045',1,3);
-g.strokeStyle='#272c30'; g.lineWidth=2;
-for(let i=0;i<=4;i++){
-g.beginPath(); g.moveTo(i*32,0); g.lineTo(i*32,h); g.stroke();
-g.beginPath(); g.moveTo(0,i*32); g.lineTo(w,i*32); g.stroke();
-}
-},16,16)});
+MAT.labCeil=pbrMat(TEX.concreteSet,{color:0x4a5056, roughness:0.98, normalScale:0.4});
 
-MAT.labTrim=new THREE.MeshLambertMaterial({color:0x2e3337});                       // 门框 / 踢脚
+MAT.labTrim=pbrMat(TEX.metalSet,{color:0x34383c, roughness:0.6, metalness:0.45});                       // 门框 / 踢脚
 MAT.labGlass=new THREE.MeshLambertMaterial({color:0x8fc4c0,transparent:true,opacity:0.14,side:THREE.DoubleSide,depthWrite:false});
 MAT.labBio=new THREE.MeshLambertMaterial({color:0x7fe8b0,emissive:0x1d6b42,transparent:true,opacity:0.72});
 MAT.labLamp=new THREE.MeshLambertMaterial({color:0xe6f4ff,emissive:0x6f9fbf});      // 应急灯板
@@ -104,15 +57,15 @@ for(let i=-2;i<8;i++){
 g.save(); g.translate(i*16,0); g.rotate(-0.7); g.fillRect(0,-48,9,160); g.restore();
 }
 })});
-MAT.labTank=new THREE.MeshLambertMaterial({color:0x9aa4ab});
-MAT.labRack=new THREE.MeshLambertMaterial({color:0x24282c});
-MAT.labPipe=new THREE.MeshLambertMaterial({color:0x6f767c});
-MAT.labCrate=new THREE.MeshLambertMaterial({map:TEX.woodDark,color:0x8e949a});
+MAT.labTank=pbrMat(TEX.metalSet,{color:0xa2aab0, roughness:0.5, metalness:0.55});
+MAT.labRack=pbrMat(TEX.metalSet,{color:0x30353a, roughness:0.6, metalness:0.45});
+MAT.labPipe=pbrMat(TEX.metalSet,{color:0x7b8288, roughness:0.55, metalness:0.55});
+MAT.labCrate=pbrMat(TEX.woodSet,{color:0x9a9fa4, roughness:0.92});
 // 中央大厅地面色块 (共享材质, 避免每个色块各建一份材质导致合批失效)
-MAT.labSlabA=new THREE.MeshLambertMaterial({color:0x4e555b});
-MAT.labSlabB=new THREE.MeshLambertMaterial({color:0x565d64});
-MAT.labSlabG=new THREE.MeshLambertMaterial({color:0x2f6a4e});
-MAT.labSlabD=new THREE.MeshLambertMaterial({color:0x33383d});
+MAT.labSlabA=pbrMat(TEX.concreteSet,{color:0x60676d, roughness:0.9});
+MAT.labSlabB=pbrMat(TEX.concreteSet,{color:0x686f75, roughness:0.9});
+MAT.labSlabG=pbrMat(TEX.concreteSet,{color:0x3f7a5e, roughness:0.88});
+MAT.labSlabD=pbrMat(TEX.concreteSet,{color:0x3e444a, roughness:0.92});
 
 // CQB 主题已统一压暗过一次; 实验室再叠一层 —— 更冷、更暗、更去饱和
 if(THEME.lab){

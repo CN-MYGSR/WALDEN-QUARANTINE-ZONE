@@ -51,6 +51,46 @@ const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace;
 SKY=new THREE.Mesh(new THREE.SphereGeometry(760,24,16), new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,fog:false}));
 SKY.frustumCulled=false;
 scene.add(SKY);
+// PBR 材质需要环境反射，否则金属度高的表面在背光面会变成纯黑。
+// 用主题天空渐变烘一张很便宜的 PMREM 环境图；真实天空照片加载后再替换它。
+let ENV_RT=null;
+function setEnvironment(texture){
+  try{
+    const pmrem=new THREE.PMREMGenerator(renderer);
+    const rt=pmrem.fromEquirectangular(texture);
+    if(ENV_RT) ENV_RT.dispose();
+    ENV_RT=rt;
+    scene.environment=rt.texture;
+    if(typeof vmScene!=='undefined') vmScene.environment=rt.texture;
+    pmrem.dispose();
+  }catch(e){}
+}
+{
+const ec=document.createElement('canvas'); ec.width=128; ec.height=64;
+const eg=ec.getContext('2d');
+const egr=eg.createLinearGradient(0,0,0,64);
+const est=NIGHT?THEME.sky.map(nightSkyStop):THEME.sky.map(c=>weatherSkyStop(c,WFX.skyDark));
+egr.addColorStop(0,est[0]); egr.addColorStop(0.5,est[2]); egr.addColorStop(1,est[4]);
+eg.fillStyle=egr; eg.fillRect(0,0,128,64);
+const eTex=new THREE.CanvasTexture(ec);
+eTex.mapping=THREE.EquirectangularReflectionMapping;
+eTex.colorSpace=THREE.SRGBColorSpace;
+setEnvironment(eTex);
+eTex.dispose();
+}
+// 阴天/海雾/晨霾用真实全景天空替换程序渐变。只在白天户外主题启用，
+// 夜晚、雨天、雷暴和地下设施保留原来的主题渐变（否则会和雾色/主光打架）。
+if(!NIGHT && THEME.cqb && ['overcast','fog','seahaze','airporthaze','anvilhaze'].includes(WEATHER)){
+  new THREE.TextureLoader().load('assets/materials/pbr/sky_overcast.webp', skyPhoto=>{
+    skyPhoto.colorSpace=THREE.SRGBColorSpace;
+    skyPhoto.mapping=THREE.EquirectangularReflectionMapping;
+    skyPhoto.wrapS=THREE.RepeatWrapping;
+    SKY.material.map=skyPhoto;
+    SKY.material.color.set(0xd6d6d0);
+    SKY.material.needsUpdate=true;
+    setEnvironment(skyPhoto);
+  });
+}
 }
 // 地图级微光: 秘密实验室在任何天气下都压到微光 (见 01_data 的 MAP_DIM)
 const hemi = new THREE.HemisphereLight(NIGHT?NIGHT_HEMI[0]:THEME.hemi[0], NIGHT?NIGHT_HEMI[1]:THEME.hemi[1], (NIGHT?NIGHT_HEMI[2]:THEME.hemi[2])*WFX.hemi*(NIGHT?1:MAP_DIM));
@@ -62,6 +102,10 @@ sun.shadow.camera.left=-60; sun.shadow.camera.right=60;
 sun.shadow.camera.top=60; sun.shadow.camera.bottom=-60;
 sun.shadow.camera.far=400; sun.shadow.bias=-0.0012; sun.shadow.normalBias=0.02;
 scene.add(sun); scene.add(sun.target);
+// PBR 扫描材质的暗面如果只靠半球光会压成纯黑，补一层很低的主题环境光，
+// 保证背光墙面的砖缝/锈迹仍然可读，同时不破坏夜晚/地下设施的低照度气氛。
+const ART_FILL = NIGHT ? 0.16 : (THEME.lab ? 0.24 : 0.55);
+scene.add(new THREE.AmbientLight(THEME.fog, ART_FILL));
 let nextMenuShadow=0;
 function updateSunShadow(){
 // 菜单只有缓慢绕场的镜头。复用阴影时也保留对应的光源矩阵。
@@ -133,5 +177,8 @@ scene.add(stars);
 }
 // 暗角强度: 街区/港口本就昏暗, 再叠一层重暗角会看不清墙角 —— 按主题调轻 (见 css #vig)
 try{ document.documentElement.style.setProperty('--vigA', String(THEME.vigA!=null?THEME.vigA:0.38)); }catch(e){}
-vmScene.add(new THREE.HemisphereLight(0xcfd8e8, 0x5a5844, 0.9));
-{ const l=new THREE.DirectionalLight(0xffeed0,1.6); l.position.set(-1,1.6,0.6); vmScene.add(l); }
+const vmHemiLight=new THREE.HemisphereLight(0xcfd8e8, 0x5a5844, 0.9);
+vmScene.add(vmHemiLight);
+const vmDirectionalLight=new THREE.DirectionalLight(0xffeed0,1.6);
+vmDirectionalLight.position.set(-1,1.6,0.6);
+vmScene.add(vmDirectionalLight);

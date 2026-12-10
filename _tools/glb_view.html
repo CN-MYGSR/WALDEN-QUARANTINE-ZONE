@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#181a1d;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="../vendor/three.min.js"></script>
+<script src="../vendor/GLTFLoaderClassic.js"></script>
+<script>
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(1280,720); renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.1;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x181a1d);
+scene.add(new THREE.HemisphereLight(0xd8e4f0,0x3a3028,1.5));
+const sun=new THREE.DirectionalLight(0xfff0d8,2.4); sun.position.set(3,5,4); scene.add(sun);
+const cam=new THREE.PerspectiveCamera(36,1280/720,.01,100); cam.position.set(0,0.5,3.2); cam.lookAt(0,0,0);
+const loader=new THREE.GLTFLoader();
+const files=[['m4a1','local_m4a1.glb'],['ak47','local_ak47.glb'],['colt1911','local_colt1911.glb'],['garand','local_garand.glb']];
+const cols=[-1.4,-0.45,0.5,1.4];
+let pending=files.length;
+files.forEach(([id,file],i)=>{
+  loader.load('../assets/models/guns/'+file, g=>{
+    const root=g.scene; const wrap=new THREE.Group(); wrap.add(root);
+    wrap.position.set(cols[i],0,0); wrap.rotation.y=Math.PI/2;
+    wrap.traverse(o=>{ if(o.isMesh){ o.material=new THREE.MeshStandardMaterial({color:0x6f7478,roughness:0.52,metalness:0.35}); o.castShadow=false; o.receiveShadow=false; }});
+    scene.add(wrap);
+    if(--pending===0){renderer.render(scene,cam);window.__ready=true;}
+  });
+});
+window.__scene=scene; window.__cam=cam; window.__THREE=THREE;
+</script>
+</body></html>

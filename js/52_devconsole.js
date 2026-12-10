@@ -113,9 +113,19 @@ devCmd('heal', '', '回满血并清除伤势/流血/疼痛', () => {
   if (typeof tkSyncHp === 'function') { try { tkSyncHp(player); } catch (e) { } }
   devPrint('已回满血并清除伤势', 'ok');
 });
-devCmd('ammo', '', '补满当前武器弹匣与备弹', () => {
+devCmd('ammo', '', '补满当前武器弹匣与备弹/备用弹匣', () => {
   const w = player.curW; if (!w) return devPrint('手上没有武器', 'err');
   w.mag = w.def.mag; w.reserve = w.def.reserve;
+  if (typeof MAGS !== 'undefined' && MAGS.usesMag(w)) {
+    MAGS.ensureRun();
+    const cal = MAGS.calOf(w), cap = MAGS.capOf(w);
+    const ammoKey = (typeof ammoKeyOfCaliber === 'function') ? ammoKeyOfCaliber(cal) : '';
+    w.magLoaded = true; w.ammo = ammoKey;
+    for (let i = 0; i < 3; i++) RUN.mags.push(MAGS.newMag(cal, cap, cap, ammoKey));
+    RUN.loose[ammoKey] = (RUN.loose[ammoKey] || 0) + 300;
+    if (typeof renderRaidBag === 'function') renderRaidBag();
+    return devPrint(`已补弹: ${w.def.name} 弹匣 ${w.mag}/${w.def.mag} · 备用弹匣 +3 · 散装 +300`, 'ok');
+  }
   devPrint(`已补弹: ${w.def.name} ${w.mag}/${w.reserve}`, 'ok');
 });
 devCmd('nade', '[数量]', '补手雷/闪光/烟雾 (默认各 5)', (a) => {
@@ -183,7 +193,7 @@ devCmd('nvg', '', '开关夜视仪 (需已携带)', () => {
   NVG.toggle();
   const after = NVG.active();
   // toggle() 在"未携带"时会静默不动 —— 对比前后状态才能分辨是没带还是真切换了
-  if (before === after) return devPrint('夜视仪没有变化 · 多半是没携带 (工坊装入战术配件槽 + 仓库持有夜视仪)', 'err');
+  if (before === after) return devPrint('夜视仪没有变化 · 多半是本局未携带 (部署配装选择夜视仪 + 仓库持有)', 'err');
   devPrint('夜视仪: ' + (after ? '开' : '关'), 'ok');
 });
 

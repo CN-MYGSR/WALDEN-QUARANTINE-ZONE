@@ -85,7 +85,7 @@ function metaDefault(){
   seed2:true,
   ammoFamilies:true,
   wallet:2600,
-  owned:{m1911:1,armor1:1,helm1:1,hs_tep300:1,packSmall:1,medkit:1,tourniquet:1,water:2,noodles:1,painkiller:1,ammo_std:1,ammo_pistol_std:1},
+  owned:{m1911:1,armor1:1,helm1:1,hs_tep300:1,packSmall:1,medkit:1,tourniquet:1,water:2,noodles:1,painkiller:1,ammo_9x19_std:1,ammo_556x45_std:1},
   loot:{},
   insurance:[],
   xp:0,
@@ -118,21 +118,37 @@ function normalizeMeta(m){
  if(!m.elo||typeof m.elo!=='object') m.elo={rating:ELO_START,peak:ELO_START,raids:0,auto:true};
  if(!m.loadout||typeof m.loadout!=='object') m.loadout=metaLoadoutDefault();
  if(!m.loadout.pack) m.loadout.pack='packSmall';
- if(!m.ammoFamilies){
-  const weapons=[m.loadout.primary,m.loadout.secondary].filter(k=>WPN_DEFS[k]);
-  if(weapons.length&&weapons.every(k=>ammoCaliberOf(k)==='pistol')){
-   const legacy=['ammo_rip','ammo_std','ammo_m855','ammo_m995','ammo_ap'];
-   for(const k of legacy){
-    const next=k.replace('ammo_','ammo_pistol_');
-    for(const stock of [m.owned,m.loot]) if(stock[k]>0){
-     stock[next]=(stock[next]||0)+stock[k]; delete stock[k];
-    }
-    if(Array.isArray(m.loadout.ammo)) m.loadout.ammo=m.loadout.ammo.map(v=>v===k?next:v);
+ // 2026-12-09 弹药按口径细分: 旧存档的通用弹键迁移到对应口径的弹种
+ if(!m.ammoFine){
+  const primCal=(m.loadout.primary&&WPN_DEFS[m.loadout.primary])?ammoCaliberOf(m.loadout.primary):'556x45';
+  const secCal=(m.loadout.secondary&&WPN_DEFS[m.loadout.secondary])?ammoCaliberOf(m.loadout.secondary):'9x19';
+  const targetCal=oldKey=>{
+   if(oldKey==='ammo_heavy_std') return 'mortar';
+   if(String(oldKey).indexOf('ammo_pistol_')===0) return secCal;
+   return primCal;
+  };
+  const canonical=key=>{
+   const mm=/^ammo_(.+)_(rip|std|pen|ap|apx)$/.exec(key||'');
+   return !!(mm&&AMMO_CAL_META[mm[1]]);
+  };
+  const remapStock=stock=>{
+   if(!stock||typeof stock!=='object') return;
+   for(const k of Object.keys(stock)){
+    if(!k||k.indexOf('ammo_')!==0||canonical(k)) continue;
+    const next=ammoLegacyToCal(k,targetCal(k));
+    if(!next||next===k) continue;
+    stock[next]=(stock[next]||0)+stock[k];
+    delete stock[k];
    }
+  };
+  remapStock(m.owned); remapStock(m.loot);
+  if(Array.isArray(m.loadout.ammo)){
+   m.loadout.ammo=m.loadout.ammo.map(k=>k&&!canonical(k)?ammoLegacyToCal(k,targetCal(k)):k);
   }
-  for(const k of ['ammo_std','ammo_pistol_std']) if(!(m.owned[k]>0||m.loot[k]>0)) m.owned[k]=1;
-  if(m.loadout.ammo?.length&&Array.isArray(m.loadout.ammo)&&m.loadout.ammo.every(k=>!k)) m.loadout.ammo=null;
-  m.ammoFamilies=true;
+  // 至少给主武器口径留一盒基础弹
+  const basic=ammoKeyOfCaliber(primCal);
+  if(!(m.owned[basic]>0||m.loot[basic]>0)) m.owned[basic]=1;
+  m.ammoFine=true;
  }
  if(!Array.isArray(m.loadout.ammo)) m.loadout.ammo=null;
  // 已删除武器的存档回退 (2026-09-13 移除火箭筒/反坦克枪): 装备了不存在武器时退回保底手枪
@@ -204,7 +220,7 @@ function ensureSafetyKit(reason){
    addOwned(SAFETY_WEAPON,1);
    granted.push(SAFETY_WEAPON);
    if(!META.loadout.primary||!ownedCount(META.loadout.primary)) META.loadout.primary=SAFETY_WEAPON;
-   const box='ammo_pistol_std';
+   const box='ammo_9x19_std';
    if(!(ownedCount(box)>0||META.loot[box]>0)) addOwned(box,1);
    if(Array.isArray(META.loadout.ammo)&&!META.loadout.ammo.includes(box)) META.loadout.ammo.unshift(box);
  }
@@ -267,6 +283,8 @@ function extractedLoot(){
  return loot;
 }
 function mergeRunLoot(loot=extractedLoot()){
+ // 实体弹匣: 带出来的匣 (含枪里那个) 按口径回到仓库, 见 69_mags
+ if(typeof MAGS!=='undefined'){ try{ MAGS.bankExtracted(); }catch(e){} }
  for(const k in loot) META.loot[k]=(META.loot[k]||0)+loot[k];
  RUN.loot={};
  RUN.secure=[];
